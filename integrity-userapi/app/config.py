@@ -82,7 +82,12 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
 
-    # --- Supabase Auth integration ---
+    # --- Auth0 Universal OIDC / Social SSO ---
+    auth0_domain: str = "dev-2acdt0dlqgi0pqcu.us.auth0.com"
+    auth0_client_id: str = "Yj3RdbTXctEWUQPYc2gLvQ7OTQkL5t6u"
+    auth0_audience: str = ""
+
+    # --- Supabase Auth integration (legacy fallback) ---
     supabase_url: str = "https://ftspunijfgcbkuybobhf.supabase.co"
     supabase_jwt_audience: str = "authenticated"
 
