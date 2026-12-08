@@ -29,6 +29,11 @@ class GoogleAuthRequest(BaseModel):
     code_verifier: str | None = None
 
 
+class Auth0AuthRequest(BaseModel):
+    id_token: str | None = None
+    access_token: str | None = None
+
+
 class SupabaseAuthRequest(BaseModel):
     access_token: str
 

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Key } from 'lucide-react';
 import { userapi, UserApiError } from '../services/userapi';
+import { USERAPI_URL } from '../config';
 import { useDashboard } from '../context/DashboardContext';
 
 const AuthPage: React.FC = () => {
@@ -14,15 +15,22 @@ const AuthPage: React.FC = () => {
   const { connectWallet } = useDashboard();
 
   useEffect(() => {
-    // Check if URL has access_token in hash (from shared Supabase Google/GitHub OAuth redirect)
+    // Check if URL has Auth0/Supabase tokens or errors in hash
     if (window.location.hash) {
       const rawHash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
       const hashParams = new URLSearchParams(rawHash);
-      const accessToken = hashParams.get('access_token');
-      if (accessToken) {
+      const oauthErr = hashParams.get('error_description') || hashParams.get('error');
+      if (oauthErr) {
+        setError(oauthErr);
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        return;
+      }
+      const idToken = hashParams.get('id_token') || undefined;
+      const accessToken = hashParams.get('access_token') || undefined;
+      if (idToken || accessToken) {
         setLoading(true);
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
-        userapi.loginWithSupabase(accessToken)
+        userapi.loginWithAuth0({ id_token: idToken, access_token: accessToken })
           .then(() => navigate('/dashboard'))
           .catch((err: any) => setError(err?.message || 'Failed to authenticate with OAuth 2.0'))
           .finally(() => setLoading(false));
@@ -61,7 +69,8 @@ const AuthPage: React.FC = () => {
   const handleOAuth = (provider: 'google' | 'github') => {
     setError(null);
     const redirectUri = encodeURIComponent(window.location.origin + '/auth');
-    window.location.href = `https://ftspunijfgcbkuybobhf.supabase.co/auth/v1/authorize?provider=${provider}&redirect_to=${redirectUri}`;
+    const apiBase = USERAPI_URL.replace(/\/+$/, '');
+    window.location.href = `${apiBase}/auth/oauth/${provider}/authorize?redirect_to=${redirectUri}`;
   };
 
   const handleGoogleAuth = () => {

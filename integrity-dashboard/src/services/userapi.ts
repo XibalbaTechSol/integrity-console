@@ -209,6 +209,14 @@ export const userapi = {
         setToken(token.access_token);
         return token;
     },
+    loginWithAuth0: async (params: { id_token?: string; access_token?: string }) => {
+        const token = await request<TokenResponse>('/auth/auth0', {
+            method: 'POST',
+            body: JSON.stringify(params),
+        });
+        setToken(token.access_token);
+        return token;
+    },
     loginWithSupabase: async (accessToken: string) => {
         const token = await request<TokenResponse>('/auth/supabase', {
             method: 'POST',

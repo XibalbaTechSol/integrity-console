@@ -27,11 +27,13 @@ from app import db, oracle_client, oracle_routes
 from app.config import Settings, settings as default_settings
 from app.deps import get_current_token, get_current_user_id, get_pool, get_settings
 from app.login_limiter import LoginRateLimiter
+from app.auth0_auth import Auth0Error, Auth0Verifier
 from app.supabase_auth import SupabaseAuthVerifier
 from app.schemas import (
     AddAgentRequest,
     ApiKeyCreateResponse,
     ApiKeyResponse,
+    Auth0AuthRequest,
     DemoRunResponse,
     DemoRunUpdateRequest,
     GoogleAuthRequest,
@@ -331,7 +333,7 @@ async def google_auth(
 @app.get("/auth/oauth/providers", response_model=OAuthProvidersResponse)
 async def oauth_providers(settings: Settings = Depends(get_settings)) -> OAuthProvidersResponse:
     providers = []
-    if settings.supabase_url:
+    if (settings.auth0_domain and settings.auth0_client_id) or settings.supabase_url:
         providers.extend([
             {"id": "google", "name": "Google"},
             {"id": "github", "name": "GitHub"},
@@ -343,6 +345,7 @@ async def oauth_providers(settings: Settings = Depends(get_settings)) -> OAuthPr
 async def oauth_authorize(
     provider: str,
     redirect_to: str | None = None,
+    broker: str | None = None,
     settings: Settings = Depends(get_settings),
 ):
     provider_name = provider.lower()
@@ -352,8 +355,112 @@ async def oauth_authorize(
             detail=f"Unsupported OAuth provider: {provider}",
         )
     target_redirect = redirect_to or "https://integrity-console-test.onrender.com/auth"
+    verifier = Auth0Verifier(
+        settings.auth0_domain,
+        client_id=settings.auth0_client_id,
+        audience=settings.auth0_audience,
+    )
+    if verifier.configured and broker != "supabase":
+        auth_url = verifier.get_authorization_url(
+            provider_name,
+            target_redirect,
+            nonce=secrets.token_hex(16),
+        )
+        return RedirectResponse(auth_url, status_code=status.HTTP_303_SEE_OTHER)
+
     auth_url = f"{settings.supabase_url.rstrip('/')}/auth/v1/authorize?provider={provider_name}&redirect_to={target_redirect}"
     return RedirectResponse(auth_url, status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.post("/auth/auth0", response_model=TokenResponse)
+async def auth0_auth(
+    body: Auth0AuthRequest,
+    response: Response,
+    pool: asyncpg.Pool = Depends(get_pool),
+    settings: Settings = Depends(get_settings),
+) -> TokenResponse:
+    presented = (body.id_token or body.access_token or "").strip()
+    if not presented:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="id_token or access_token is required",
+        )
+    claims: dict | None = None
+    verifier = Auth0Verifier(
+        settings.auth0_domain,
+        client_id=settings.auth0_client_id,
+        audience=settings.auth0_audience,
+    )
+    if verifier.configured:
+        try:
+            claims = verifier.verify(presented)
+        except Auth0Error as exc:
+            if body.access_token and settings.supabase_url:
+                try:
+                    claims = SupabaseAuthVerifier(
+                        settings.supabase_url,
+                        audience=settings.supabase_jwt_audience,
+                    ).verify(body.access_token)
+                except Exception:
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail=f"Auth0 token is invalid: {exc}",
+                    ) from exc
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail=f"Auth0 token is invalid: {exc}",
+                ) from exc
+    elif body.access_token and settings.supabase_url:
+        try:
+            claims = SupabaseAuthVerifier(
+                settings.supabase_url,
+                audience=settings.supabase_jwt_audience,
+            ).verify(body.access_token)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Authentication token is invalid: {exc}",
+            ) from exc
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Auth0 is not configured",
+        )
+
+    sub = str(claims.get("sub") or "").strip()
+    email = str(claims.get("email") or "").strip().lower()
+    if not email and sub:
+        email = f"{sub.replace('|', '.')}@auth0.local"
+    if not email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Authentication token does not contain an email or subject claim",
+        )
+
+    row = await pool.fetchrow(
+        "SELECT id, email FROM users WHERE email = $1", email
+    )
+    if row is None:
+        row = await pool.fetchrow(
+            "INSERT INTO users (email) VALUES ($1) RETURNING id",
+            email,
+        )
+        app_wallet_address = "0x" + secrets.token_hex(20)
+        await pool.execute(
+            """
+            INSERT INTO user_wallets (user_id, app_wallet_address, itk_balance_wei)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (user_id) DO NOTHING
+            """,
+            row["id"],
+            app_wallet_address,
+            _DEV_FAUCET_WEI,
+        )
+
+    token = create_access_token(user_id=str(row["id"]), settings=settings)
+    response.headers.append("Set-Cookie", session_cookie_header(token, max_age=settings.jwt_expiry_minutes * 60))
+    return TokenResponse(access_token=token)
 
 
 @app.post("/auth/supabase", response_model=TokenResponse)
