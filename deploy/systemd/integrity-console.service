@@ -1,11 +1,11 @@
 [Unit]
-Description=Integrity dashboard (local Vite preview of the built dist/ on 127.0.0.1:4173)
-Documentation=file:///home/xibalba/Projects/integrity-console/integrity-dashboard
+Description=Integrity Console (local Vite preview of the built dist/ on 127.0.0.1:4173)
+Documentation=file:///home/xibalba/Projects/integrity-console/console
 # Serves whatever `npm run build` last produced; rebuild, then restart this unit.
 
 [Service]
 Type=simple
-WorkingDirectory=/home/xibalba/Projects/integrity-console/integrity-dashboard
+WorkingDirectory=/home/xibalba/Projects/integrity-console/console
 Environment=PATH=/home/xibalba/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/home/xibalba/.local/bin/npm run preview -- --host 127.0.0.1 --port 4173 --strictPort
 Restart=on-failure

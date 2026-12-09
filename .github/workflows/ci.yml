@@ -21,7 +21,7 @@ env:
 
 jobs:
   userapi:
-    name: integrity-userapi (pytest)
+    name: backend (pytest)
     runs-on: ubuntu-latest
     services:
       userapi-postgres:
@@ -46,12 +46,12 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - run: uv sync
-        working-directory: integrity-userapi
+        working-directory: backend
       - run: uv run pytest
-        working-directory: integrity-userapi
+        working-directory: backend
 
-  dashboard:
-    name: integrity-dashboard (build + lint)
+  console:
+    name: console (build + lint)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -65,13 +65,13 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - run: npm ci --legacy-peer-deps
-        working-directory: integrity-dashboard
+        working-directory: console
       - run: npm run build
-        working-directory: integrity-dashboard
+        working-directory: console
       - run: npm run lint
-        working-directory: integrity-dashboard
+        working-directory: console
       - run: npm test
-        working-directory: integrity-dashboard
+        working-directory: console
       - run: uv run pytest
-        working-directory: integrity-dashboard/demo
+        working-directory: console/demo
 

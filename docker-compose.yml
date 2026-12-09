@@ -7,7 +7,7 @@
 services:
   dashboard:
     build:
-      context: ./integrity-dashboard
+      context: ./console
       args:
         SOURCE_HASH: ${DASHBOARD_SOURCE_HASH:-unknown}
     environment:
@@ -45,7 +45,7 @@ services:
 
   userapi:
     build:
-      context: ./integrity-userapi
+      context: ./backend
       args:
         SOURCE_HASH: ${USERAPI_SOURCE_HASH:-unknown}
     depends_on:
