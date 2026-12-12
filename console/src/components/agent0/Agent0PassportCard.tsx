@@ -12,6 +12,7 @@ interface Props {
   onDispatchTask?: (record: Agent0Record) => void;
   onSendPayment?: (record: Agent0Record) => void;
   onSubmitFeedback?: (record: Agent0Record) => void;
+  onStakeItk?: (record: Agent0Record) => void;
 }
 
 export function Agent0PassportCard({
@@ -20,6 +21,7 @@ export function Agent0PassportCard({
   onDispatchTask,
   onSendPayment,
   onSubmitFeedback,
+  onStakeItk,
 }: Props) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -227,6 +229,22 @@ export function Agent0PassportCard({
             >
               <DollarSign size={13} />
               <span>x402 Micropayment</span>
+            </button>
+          )}
+
+          {onStakeItk && (
+            <button
+              type="button"
+              onClick={() => onStakeItk(record)}
+              className="secondary-button"
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
+                padding: '0.5rem 0.85rem', fontSize: '0.82rem', borderRadius: 0,
+                border: '1px solid #3b82f6', color: '#60a5fa'
+              }}
+            >
+              <Wallet size={13} />
+              <span>Stake ITK</span>
             </button>
           )}
 

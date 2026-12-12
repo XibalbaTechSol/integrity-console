@@ -18,6 +18,10 @@ import {
   PlusCircle,
   Cpu,
   ShieldCheck,
+  Laptop,
+  Stethoscope,
+  History,
+  Coins,
 } from 'lucide-react';
 import { useDashboard, type Agent } from '../context/DashboardContext';
 import { Agent0Explorer } from '../components/agent0/Agent0Explorer';
@@ -25,6 +29,12 @@ import { Agent0A2ADispatcher } from '../components/agent0/Agent0A2ADispatcher';
 import { RegisterAgentModal } from '../components/ui/RegisterAgentModal';
 import { ClaimAgentModal } from '../components/ui/ClaimAgentModal';
 import { Agent0RegisterModal } from '../components/agent0/Agent0RegisterModal';
+import { DeviceAgentsRoster } from '../components/ui/DeviceAgentsRoster';
+import { AnchoredBehaviorViewer } from '../components/ui/AnchoredBehaviorViewer';
+import { ProtocolDoctorCard } from '../components/ui/ProtocolDoctorCard';
+import { StakeItkModal } from '../components/agent0/StakeItkModal';
+import { type DeviceAgentStatus } from '../services/deviceAgents';
+import { type Agent0Record } from '../services/agent0';
 import { BASE_SEPOLIA_CHAIN_ID, EXPLORER_URL } from '../constants';
 import { BASE_SEPOLIA_IDENTITY_REGISTRY } from '../services/agent0';
 
@@ -117,7 +127,7 @@ const short = (val?: string | null, start = 12, end = 8) => {
 
 export function AgentIdentityHubPage() {
   const { agents, selectedAgent, setSelectedAgent } = useDashboard();
-  const [activeTab, setActiveTab] = useState<'fleet' | 'agent0' | 'a2a' | 'architecture'>('fleet');
+  const [activeTab, setActiveTab] = useState<'device' | 'fleet' | 'agent0' | 'anchors' | 'doctor' | 'a2a' | 'architecture'>('device');
   const [copiedDid, setCopiedDid] = useState<string | null>(null);
 
   // Modals
@@ -125,6 +135,30 @@ export function AgentIdentityHubPage() {
   const [claimOpen, setClaimOpen] = useState(false);
   const [mintOpen, setMintOpen] = useState(false);
   const [a2aModalOpen, setA2aModalOpen] = useState(false);
+  const [stakeOpen, setStakeOpen] = useState(false);
+  const [stakeRecord, setStakeRecord] = useState<Agent0Record | null>(null);
+
+  const handleStakeDeviceAgent = (deviceAgent: DeviceAgentStatus) => {
+    setStakeRecord({
+      agentId: `device:${deviceAgent.handle}`,
+      tokenId: deviceAgent.handle === 'xibalba.agy' ? '10774' : '1',
+      chainId: BASE_SEPOLIA_CHAIN_ID,
+      name: deviceAgent.name,
+      description: `Local ${deviceAgent.harness} device enclave running on ${deviceAgent.runtime}`,
+      image: null,
+      agentURI: '',
+      owner: deviceAgent.ethAddress || '0x7530bd7Cb142C50d5cC742EdF02263f368e89E2f',
+      walletAddress: deviceAgent.ethAddress || '0x7530bd7Cb142C50d5cC742EdF02263f368e89E2f',
+      active: true,
+      x402Support: false,
+      services: [],
+      registrations: [],
+      trustModels: ['integrity-attestation'],
+      integrityDid: deviceAgent.id,
+      isConfinedWallet: true,
+    });
+    setStakeOpen(true);
+  };
 
   const copyToClipboard = async (text: string, id: string) => {
     try {
@@ -636,8 +670,69 @@ export function AgentIdentityHubPage() {
         gap: '0.5rem',
         borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
         paddingBottom: '0.75rem',
-        marginTop: '0.5rem'
+        marginTop: '0.5rem',
+        flexWrap: 'wrap'
       }}>
+        <button
+          type="button"
+          onClick={() => setActiveTab('device')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            padding: '0.65rem 1.15rem',
+            borderRadius: 0,
+            border: 'none',
+            background: activeTab === 'device' ? 'rgba(0, 229, 255, 0.12)' : 'transparent',
+            color: activeTab === 'device' ? '#00e5ff' : '#94a3b8',
+            fontWeight: 600,
+            fontSize: '0.9rem',
+            cursor: 'pointer'
+          }}
+        >
+          <Laptop size={16} /> Device Agents & Wallets
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('anchors')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            padding: '0.65rem 1.15rem',
+            borderRadius: 0,
+            border: 'none',
+            background: activeTab === 'anchors' ? 'rgba(0, 229, 255, 0.12)' : 'transparent',
+            color: activeTab === 'anchors' ? '#00e5ff' : '#94a3b8',
+            fontWeight: 600,
+            fontSize: '0.9rem',
+            cursor: 'pointer'
+          }}
+        >
+          <History size={16} /> Anchored Behavior & BCC
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('doctor')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            padding: '0.65rem 1.15rem',
+            borderRadius: 0,
+            border: 'none',
+            background: activeTab === 'doctor' ? 'rgba(0, 229, 255, 0.12)' : 'transparent',
+            color: activeTab === 'doctor' ? '#00e5ff' : '#94a3b8',
+            fontWeight: 600,
+            fontSize: '0.9rem',
+            cursor: 'pointer'
+          }}
+        >
+          <Stethoscope size={16} /> Protocol Doctor
+        </button>
+
         <button
           type="button"
           onClick={() => setActiveTab('fleet')}
@@ -655,7 +750,7 @@ export function AgentIdentityHubPage() {
             cursor: 'pointer'
           }}
         >
-          <Layers size={16} /> All Scoped Namespaces ({agents.length})
+          <Layers size={16} /> Scoped Namespaces ({agents.length})
         </button>
 
         <button
@@ -695,7 +790,7 @@ export function AgentIdentityHubPage() {
             cursor: 'pointer'
           }}
         >
-          <Radio size={16} /> A2A Containment Dispatcher
+          <Radio size={16} /> A2A Dispatcher
         </button>
 
         <button
@@ -715,11 +810,25 @@ export function AgentIdentityHubPage() {
             cursor: 'pointer'
           }}
         >
-          <FileCode size={16} /> Cryptographic Proofs & Backlinks
+          <FileCode size={16} /> Proofs & Backlinks
         </button>
       </div>
 
       {/* Sub-Tab Content */}
+      {activeTab === 'device' && (
+        <DeviceAgentsRoster
+          onStakeAgent={handleStakeDeviceAgent}
+          onViewAnchors={() => setActiveTab('anchors')}
+        />
+      )}
+
+      {activeTab === 'anchors' && (
+        <AnchoredBehaviorViewer />
+      )}
+
+      {activeTab === 'doctor' && (
+        <ProtocolDoctorCard />
+      )}
       {activeTab === 'fleet' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1062,6 +1171,11 @@ export function AgentIdentityHubPage() {
       <Agent0A2ADispatcher
         isOpen={a2aModalOpen}
         onClose={() => setA2aModalOpen(false)}
+      />
+      <StakeItkModal
+        isOpen={stakeOpen}
+        onClose={() => setStakeOpen(false)}
+        record={stakeRecord}
       />
     </div>
   );
