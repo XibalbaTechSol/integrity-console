@@ -36,6 +36,14 @@ import {
   type ShieldPolicyHistoryEntry,
   type ShieldOpaStatus,
 } from '../services/shieldBackend';
+import {
+  shieldTelemetry,
+  type ShieldDaemonProbe,
+  type ShieldDaemonStatus,
+  type ShieldPosture,
+  type ShieldPortsSnapshot,
+  type ShieldResourcesSnapshot,
+} from '../services/shieldTelemetry';
 import { bccMiddleware } from '../services/bccMiddleware';
 
 // Canonical Agent0 Identities for Shield
@@ -130,6 +138,14 @@ export function ShieldDefensePage() {
   const [policyManifest, setPolicyManifest] = useState<ShieldPolicyPackManifest | null>(null);
   const [policyHistory, setPolicyHistory] = useState<ShieldPolicyHistoryEntry[]>([]);
   
+  // Real-time local Shield Cockpit Daemon telemetry
+  const [daemonProbe, setDaemonProbe] = useState<ShieldDaemonProbe | null>(null);
+  const [daemonStatus, setDaemonStatus] = useState<ShieldDaemonStatus | null>(null);
+  const [daemonPosture, setDaemonPosture] = useState<ShieldPosture | null>(null);
+  const [daemonPorts, setDaemonPorts] = useState<ShieldPortsSnapshot | null>(null);
+  const [daemonResources, setDaemonResources] = useState<ShieldResourcesSnapshot | null>(null);
+  const [recentDecisions, setRecentDecisions] = useState<any[]>([]);
+  
   // Policy Editor State
   const [policyCode, setPolicyCode] = useState(DEFAULT_REGO_POLICY);
   const [editorMode, setEditorMode] = useState<'rego' | 'json'>('rego');
@@ -150,7 +166,7 @@ export function ShieldDefensePage() {
   const loadData = useCallback(async () => {
     try {
       setError(null);
-      const [hRes, dRes, eRes, oRes, qRes, aRes, pRes, opaRes] = await Promise.allSettled([
+      const [hRes, dRes, eRes, oRes, qRes, aRes, pRes, opaRes, sumRes, probeRes, statusRes, postRes, portsRes, resSnap] = await Promise.allSettled([
         shieldBackend.health(),
         shieldBackend.listDevices(tenantId),
         shieldBackend.exporterStatus(tenantId),
@@ -159,6 +175,12 @@ export function ShieldDefensePage() {
         bccMiddleware.getClinicalAllowlist(),
         shieldBackend.getPolicyPack(),
         shieldBackend.getOpaPolicies(tenantId),
+        shieldBackend.dashboardSummary(tenantId),
+        shieldTelemetry.probe(),
+        shieldTelemetry.getStatus(),
+        shieldTelemetry.getPosture(),
+        shieldTelemetry.getPorts(),
+        shieldTelemetry.getResources(),
       ]);
 
       if (hRes.status === 'fulfilled') setHealth(hRes.value);
@@ -181,6 +203,14 @@ export function ShieldDefensePage() {
       if (aRes.status === 'fulfilled') setAllowlist(aRes.value.agents || []);
       if (pRes.status === 'fulfilled') setPolicyManifest(pRes.value);
       if (opaRes.status === 'fulfilled') setOpaStatus(opaRes.value);
+      if (sumRes.status === 'fulfilled' && sumRes.value.latest_decisions) {
+        setRecentDecisions(sumRes.value.latest_decisions);
+      }
+      if (probeRes.status === 'fulfilled') setDaemonProbe(probeRes.value);
+      if (statusRes.status === 'fulfilled') setDaemonStatus(statusRes.value);
+      if (postRes.status === 'fulfilled') setDaemonPosture(postRes.value);
+      if (portsRes.status === 'fulfilled') setDaemonPorts(portsRes.value);
+      if (resSnap.status === 'fulfilled') setDaemonResources(resSnap.value);
     } catch (err) {
       console.warn('Shield fetch error:', err);
       setError(err instanceof Error ? err.message : 'Shield backend unreachable.');
@@ -1239,6 +1269,11 @@ export function ShieldDefensePage() {
                       <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
                         Action: <code>{outcome.outcome.action}</code> · Agent: {outcome.outcome.agent_id || 'unassigned'}
                       </div>
+                      {Boolean(outcome.outcome.error) && (
+                        <div style={{ fontSize: '0.72rem', color: '#fca5a5', marginTop: '0.2rem', fontFamily: 'monospace' }}>
+                          {String(outcome.outcome.error)}
+                        </div>
+                      )}
                     </div>
                     <span style={{
                       background: outcome.outcome.completed ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)',
@@ -1248,13 +1283,201 @@ export function ShieldDefensePage() {
                       borderRadius: 0,
                       fontWeight: 600
                     }}>
-                      {outcome.outcome.completed ? 'CONTAINED' : 'PENDING'}
+                      {outcome.outcome.completed ? 'CONTAINED' : 'BLOCKED / FAIL-CLOSED'}
                     </span>
                   </div>
                 ))}
               </div>
             )}
           </div>
+
+          {/* Live Host Hardware Posture & Device Daemon Security */}
+          {daemonPosture && (
+            <div style={{
+              background: 'rgba(15, 23, 42, 0.6)',
+              border: '1px solid rgba(255, 255, 255, 0.08)',
+              borderRadius: 0,
+              padding: '1.75rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1.25rem'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#f8fafc', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <ShieldCheck size={16} color="#38bdf8" /> Live Endpoint Posture &amp; Hardware Security
+                  </h3>
+                  <p style={{ margin: 0, color: '#94a3b8', fontSize: '0.85rem' }}>
+                    Physical hardware security controls verified by the local Shield daemon ({daemonStatus?.device_id || 'host-endpoint'}).
+                  </p>
+                </div>
+                <span style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', padding: '0.2rem 0.6rem', fontSize: '0.75rem', fontWeight: 700 }}>
+                  DAEMON ONLINE (PORT 8788)
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+                <div style={{ background: 'rgba(0,0,0,0.25)', padding: '1rem', border: '1px solid rgba(255,255,255,0.05)' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase' }}>TPM 2.0 Module</div>
+                  <strong style={{ color: daemonPosture.hardware.tpm === 'enabled' ? '#34d399' : '#f87171', fontSize: '1rem' }}>
+                    {daemonPosture.hardware.tpm.toUpperCase()}
+                  </strong>
+                  <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.2rem' }}>Hardware-backed cryptographic keystore</div>
+                </div>
+
+                <div style={{ background: 'rgba(0,0,0,0.25)', padding: '1rem', border: '1px solid rgba(255,255,255,0.05)' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase' }}>MCP Local Firewall</div>
+                  <strong style={{ color: daemonPosture.self_integrity.mcp_firewall === 'active' ? '#34d399' : '#f87171', fontSize: '1rem' }}>
+                    {daemonPosture.self_integrity.mcp_firewall.toUpperCase()}
+                  </strong>
+                  <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.2rem' }}>Sub-process intent verification</div>
+                </div>
+
+                <div style={{ background: 'rgba(0,0,0,0.25)', padding: '1rem', border: '1px solid rgba(255,255,255,0.05)' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase' }}>Keyfile Permissions</div>
+                  <strong style={{ color: '#38bdf8', fontSize: '1rem' }}>
+                    {daemonPosture.self_integrity.did_key_permissions}
+                  </strong>
+                  <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.2rem' }}>Air-gapped Ed25519 private key</div>
+                </div>
+
+                <div style={{ background: 'rgba(0,0,0,0.25)', padding: '1rem', border: '1px solid rgba(255,255,255,0.05)' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase' }}>Receipt Chain</div>
+                  <strong style={{ color: '#34d399', fontSize: '1rem' }}>
+                    {daemonPosture.self_integrity.receipt_chain.toUpperCase()}
+                  </strong>
+                  <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.2rem' }}>Deterministic provenance log</div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Live Agent Network Port Monitor */}
+          {daemonPorts && (
+            <div style={{
+              background: 'rgba(15, 23, 42, 0.6)',
+              border: '1px solid rgba(255, 255, 255, 0.08)',
+              borderRadius: 0,
+              padding: '1.75rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1rem'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#f8fafc', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Server size={16} color="#38bdf8" /> Real-time Endpoint Port Bindings ({daemonPorts.listening_count} Listening)
+                  </h3>
+                  <p style={{ margin: 0, color: '#94a3b8', fontSize: '0.85rem' }}>
+                    Continuous TCP port inspection monitoring for shadow agent sockets and unauthorized exposure.
+                  </p>
+                </div>
+                <span style={{ fontSize: '0.75rem', color: daemonPorts.exposed_count > 0 ? '#f87171' : '#34d399', background: daemonPorts.exposed_count > 0 ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)', padding: '0.2rem 0.6rem', fontWeight: 700 }}>
+                  {daemonPorts.exposed_count} LAN EXPOSED
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem', maxHeight: '280px', overflowY: 'auto' }}>
+                {daemonPorts.ports.slice(0, 12).map((p, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      background: 'rgba(0,0,0,0.3)',
+                      border: p.exposure === 'LAN_EXPOSED' ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid rgba(255,255,255,0.05)',
+                      padding: '0.65rem 0.85rem',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center'
+                    }}
+                  >
+                    <div>
+                      <strong style={{ color: '#f8fafc', fontSize: '0.85rem' }}>
+                        :{p.port} <span style={{ color: '#64748b', fontSize: '0.72rem' }}>({p.protocol})</span>
+                      </strong>
+                      <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                        {p.process_name} {p.pid ? `(pid ${p.pid})` : ''}
+                      </div>
+                    </div>
+                    <span style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      padding: '0.15rem 0.4rem',
+                      background: p.exposure === 'LAN_EXPOSED' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(56, 189, 248, 0.15)',
+                      color: p.exposure === 'LAN_EXPOSED' ? '#f87171' : '#38bdf8'
+                    }}>
+                      {p.exposure}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Recent Decisions Feed from Shield Backend */}
+          {recentDecisions.length > 0 && (
+            <div style={{
+              background: 'rgba(15, 23, 42, 0.6)',
+              border: '1px solid rgba(255, 255, 255, 0.08)',
+              borderRadius: 0,
+              padding: '1.75rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1rem'
+            }}>
+              <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#f8fafc', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Activity size={16} color="#c084fc" /> Kernel Policy Decisions Stream ({recentDecisions.length})
+              </h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                {recentDecisions.map((item, idx) => {
+                  const d = item.decision || {};
+                  const dec = d.decision || {};
+                  const action = dec.action || item.action || 'log_only';
+                  const ruleId = (d.rule || {}).rule_id || item.rule_id || '_no_match';
+                  const eventClass = (d.event_ref || {}).class || d.class || item.event_class || 'process_activity';
+                  const time = item.received_at || d.time || '';
+
+                  return (
+                    <div
+                      key={idx}
+                      style={{
+                        background: 'rgba(0,0,0,0.3)',
+                        padding: '0.75rem 1rem',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        border: '1px solid rgba(255,255,255,0.05)'
+                      }}
+                    >
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <span style={{
+                            background: action === 'contain' ? 'rgba(239, 68, 68, 0.2)' : action === 'deny' ? 'rgba(245, 158, 11, 0.2)' : 'rgba(56, 189, 248, 0.15)',
+                            color: action === 'contain' ? '#f87171' : action === 'deny' ? '#fbbf24' : '#38bdf8',
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            padding: '0.15rem 0.45rem',
+                            textTransform: 'uppercase'
+                          }}>
+                            {action}
+                          </span>
+                          <strong style={{ color: '#f8fafc', fontSize: '0.85rem' }}>{ruleId}</strong>
+                          <span style={{ color: '#64748b', fontSize: '0.75rem' }}>· {eventClass}</span>
+                        </div>
+                        {dec.reason && (
+                          <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '0.25rem' }}>
+                            {dec.reason}
+                          </div>
+                        )}
+                      </div>
+                      <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                        {time ? formatSafeDate(time, true) : 'Live'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

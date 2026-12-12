@@ -64,6 +64,80 @@ export interface ShieldDaemonStatus {
   pending_hitl_count: number;
 }
 
+export interface ShieldPosture {
+  hardware: {
+    disk_encryption: string;
+    secure_boot: string;
+    tpm: string;
+  };
+  privacy_boundary: {
+    air_gapped: boolean;
+    stays_local: string[];
+    synced_to_cloud: string[];
+  };
+  self_integrity: {
+    did_key_permissions: string;
+    mcp_firewall: string;
+    policy_signature: string;
+    receipt_chain: string;
+  };
+}
+
+export interface ShieldPortInfo {
+  bind_address: string;
+  blocked: boolean;
+  exposure: 'LOOPBACK' | 'LAN_EXPOSED' | string;
+  pid: number;
+  port: number;
+  process_name: string;
+  protocol: string;
+  state: string;
+  suspicious: boolean;
+}
+
+export interface ShieldPortsSnapshot {
+  exposed_count: number;
+  listening_count: number;
+  ports: ShieldPortInfo[];
+}
+
+export interface ShieldActivityBucket {
+  allowed: number;
+  blocked: number;
+  label: string;
+  network_flows: number;
+  redactions: number;
+}
+
+export interface ShieldActivitySeries {
+  buckets: ShieldActivityBucket[];
+}
+
+export interface ShieldAuditExport {
+  bundle: {
+    agent_network_flows: unknown[];
+    agents: unknown[];
+    air_gapped: boolean;
+    blocked_destinations: unknown[];
+    device_did: string;
+    device_id: string;
+    device_quarantined: boolean;
+    enforcement_mode: string;
+    exported_at: string;
+    frozen_processes: unknown[];
+    malicious_tasks: unknown[];
+    posture: ShieldPosture;
+    quarantined_agents: string[];
+    schema: string;
+    vault: {
+      protected_paths: Array<{ label: string; locked: boolean; path: string }>;
+      recent_redactions: unknown[];
+      total_redactions: number;
+    };
+  };
+  signature: string;
+}
+
 const DEFAULT_SHIELD_PORT = 8788;
 const DEFAULT_SHIELD_URL = `http://127.0.0.1:${DEFAULT_SHIELD_PORT}`;
 const DEFAULT_SHIELD_TOKEN = 'BqB0MreEYauUinCzbW_HjPh1UShQsr8BThdwIOfMn4c';
@@ -121,6 +195,70 @@ export class ShieldTelemetryClient {
       });
       if (!res.ok) return null;
       return (await res.json()) as ShieldDaemonStatus;
+    } catch {
+      return null;
+    }
+  }
+
+  async getPosture(): Promise<ShieldPosture | null> {
+    try {
+      const res = await fetch(`${this.baseUrl}/local/posture`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${this.token}`,
+        },
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as ShieldPosture;
+    } catch {
+      return null;
+    }
+  }
+
+  async getPorts(): Promise<ShieldPortsSnapshot | null> {
+    try {
+      const res = await fetch(`${this.baseUrl}/local/ports`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${this.token}`,
+        },
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as ShieldPortsSnapshot;
+    } catch {
+      return null;
+    }
+  }
+
+  async getActivitySeries(): Promise<ShieldActivitySeries | null> {
+    try {
+      const res = await fetch(`${this.baseUrl}/local/activity-series`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${this.token}`,
+        },
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as ShieldActivitySeries;
+    } catch {
+      return null;
+    }
+  }
+
+  async getAuditExport(): Promise<ShieldAuditExport | null> {
+    try {
+      const res = await fetch(`${this.baseUrl}/local/audit/export`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${this.token}`,
+        },
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as ShieldAuditExport;
     } catch {
       return null;
     }

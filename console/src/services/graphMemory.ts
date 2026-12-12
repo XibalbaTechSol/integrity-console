@@ -176,6 +176,16 @@ export const graphMemory = {
         getJson<GraphPayload>(`/api/graph?limit=${limit}&similarity_threshold=${similarityThreshold}`),
     search: (query: string, limit = 20) =>
         getJson<Memory[]>(`/api/search?q=${encodeURIComponent(query)}&limit=${limit}`),
+    scopes: () => getJson<{ scopes: Array<{ scope_id: string; name: string; scope_type: string; agent_id: string | null; description: string; created_at: string; memory_count: number }> }>('/api/scopes'),
+    memories: (params: { scope?: string; q?: string; epistemic?: string; limit?: number } = {}) => {
+        const queryParams = new URLSearchParams();
+        if (params.scope) queryParams.set('scope', params.scope);
+        if (params.q) queryParams.set('q', params.q);
+        if (params.epistemic) queryParams.set('epistemic', params.epistemic);
+        if (params.limit) queryParams.set('limit', String(params.limit));
+        const qs = queryParams.toString();
+        return getJson<{ memories: Array<Record<string, unknown>>; count: number }>(`/api/memories${qs ? `?${qs}` : ''}`);
+    },
 
     // Individual memory
     memory: (id: string) => getJson<Memory>(`/api/memory/${encodeURIComponent(id)}`),
