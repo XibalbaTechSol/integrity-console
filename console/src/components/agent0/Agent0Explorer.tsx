@@ -7,6 +7,7 @@ import { Agent0A2ADispatcher } from './Agent0A2ADispatcher';
 import { Agent0MicropaymentModal } from './Agent0MicropaymentModal';
 import { Agent0FeedbackModal } from './Agent0FeedbackModal';
 import { Agent0MessengerModal } from './Agent0MessengerModal';
+import { StakeItkModal } from './StakeItkModal';
 import { BASE_SEPOLIA_CHAIN_ID, XIBALBA_TEST_AGENT_ID } from '../../constants';
 
 const isRender = typeof window !== 'undefined' && window.location.hostname.includes('onrender.com');
@@ -76,6 +77,7 @@ export function Agent0Explorer() {
   const [messengerTarget, setMessengerTarget] = useState<Agent0Record | null>(null);
   const [paymentTarget, setPaymentTarget] = useState<Agent0Record | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<Agent0Record | null>(null);
+  const [stakeTarget, setStakeTarget] = useState<Agent0Record | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -290,6 +292,7 @@ export function Agent0Explorer() {
               onDispatchTask={(r) => setDispatchTarget(r)}
               onSendPayment={(r) => setPaymentTarget(r)}
               onSubmitFeedback={(r) => setFeedbackTarget(r)}
+              onStakeItk={(r) => setStakeTarget(r)}
             />
           ))
         )}
@@ -324,6 +327,12 @@ export function Agent0Explorer() {
         isOpen={Boolean(feedbackTarget)}
         onClose={() => setFeedbackTarget(null)}
         targetAgent={feedbackTarget}
+      />
+
+      <StakeItkModal
+        isOpen={Boolean(stakeTarget)}
+        onClose={() => setStakeTarget(null)}
+        record={stakeTarget}
       />
     </div>
   );
