@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Laptop, 
   Terminal, 
@@ -11,9 +11,12 @@ import {
   History, 
   RefreshCw, 
   HardDrive,
-  Cpu
+  Cpu,
+  Activity,
+  Wifi
 } from 'lucide-react';
 import { KNOWN_DEVICE_AGENTS, DeviceAgentStatus } from '../../services/deviceAgents';
+import { shieldTelemetry, ShieldResourcesSnapshot, ShieldDaemonProbe } from '../../services/shieldTelemetry';
 
 interface DeviceAgentsRosterProps {
   onStakeAgent?: (agent: DeviceAgentStatus) => void;
@@ -28,6 +31,24 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [filterHarness, setFilterHarness] = useState<string>('all');
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [liveResources, setLiveResources] = useState<ShieldResourcesSnapshot | null>(null);
+  const [daemonProbe, setDaemonProbe] = useState<ShieldDaemonProbe | null>(null);
+
+  useEffect(() => {
+    // Initial probe
+    shieldTelemetry.probe().then(probe => {
+      setDaemonProbe(probe);
+    });
+
+    // Subscribe to live telemetry stream (every 2.5s)
+    const unsubscribe = shieldTelemetry.subscribeResources(snap => {
+      setLiveResources(snap);
+    }, undefined, 2500);
+
+    return () => {
+      unsubscribe();
+    };
+  }, []);
 
   const handleCopy = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -37,10 +58,15 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    setTimeout(() => {
+    shieldTelemetry.probe().then(probe => setDaemonProbe(probe));
+    shieldTelemetry.getResources().then(res => {
+      if (res) setLiveResources(res);
       setAgents([...KNOWN_DEVICE_AGENTS]);
       setIsRefreshing(false);
-    }, 400);
+    }).catch(() => {
+      setAgents([...KNOWN_DEVICE_AGENTS]);
+      setIsRefreshing(false);
+    });
   };
 
   const filteredAgents = agents.filter(a => {
@@ -72,6 +98,26 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
         </div>
 
         <div className="flex items-center space-x-2">
+          {liveResources && (
+            <div className="hidden sm:flex items-center space-x-2 px-2.5 py-1 bg-[#0A0E13] border border-[#1E2836] font-mono text-xs">
+              <span className="flex items-center space-x-1 text-[#10B981]">
+                <Activity className="w-3.5 h-3.5 animate-pulse" />
+                <span className="text-[10px] font-bold">SHIELD LIVE:</span>
+              </span>
+              <span className="text-[#94A3B8]">
+                CPU <strong className="text-white">{liveResources.current.cpu_pct.toFixed(1)}%</strong>
+              </span>
+              <span className="text-[#334155]">|</span>
+              <span className="text-[#94A3B8]">
+                RAM <strong className="text-white">{liveResources.current.ram_pct.toFixed(1)}%</strong>
+              </span>
+              <span className="text-[#334155]">|</span>
+              <span className="text-[#94A3B8]">
+                ESTAB <strong className="text-[#4A9EFF]">{liveResources.current.tcp_established}</strong>
+              </span>
+            </div>
+          )}
+
           <div className="flex border border-[#2D3D52] text-xs font-mono">
             <button
               onClick={() => setFilterHarness('all')}
@@ -216,26 +262,55 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
               </div>
 
               {/* Metrics Ribbon */}
-              <div className="grid grid-cols-3 gap-2 mb-4 font-mono text-center">
-                <div className="bg-[#0E141C] border border-[#1E2836] p-2">
-                  <div className="text-[10px] text-[#64748B] uppercase">AIS Trust Score</div>
-                  <div className="text-sm font-bold text-[#10B981] mt-0.5">
-                    {agent.currentAis ? `${agent.currentAis.toFixed(1)}/100` : 'N/A'}
+              {agent.id === 'shield.local' && liveResources ? (
+                <div className="grid grid-cols-4 gap-2 mb-4 font-mono text-center">
+                  <div className="bg-[#0E141C] border border-[#1E2836] p-2">
+                    <div className="text-[10px] text-[#64748B] uppercase">Host CPU</div>
+                    <div className="text-sm font-bold text-[#10B981] mt-0.5">
+                      {liveResources.current.cpu_pct.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div className="bg-[#0E141C] border border-[#1E2836] p-2">
+                    <div className="text-[10px] text-[#64748B] uppercase">Host RAM</div>
+                    <div className="text-sm font-bold text-[#4A9EFF] mt-0.5">
+                      {liveResources.current.ram_pct.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div className="bg-[#0E141C] border border-[#1E2836] p-2">
+                    <div className="text-[10px] text-[#64748B] uppercase">TCP Sockets</div>
+                    <div className="text-sm font-bold text-white mt-0.5">
+                      {liveResources.current.tcp_established}
+                    </div>
+                  </div>
+                  <div className="bg-[#0E141C] border border-[#1E2836] p-2">
+                    <div className="text-[10px] text-[#64748B] uppercase">Shield Load</div>
+                    <div className="text-sm font-bold text-[#F59E0B] mt-0.5">
+                      {liveResources.current.load_1m.toFixed(2)}
+                    </div>
                   </div>
                 </div>
-                <div className="bg-[#0E141C] border border-[#1E2836] p-2">
-                  <div className="text-[10px] text-[#64748B] uppercase">Anchored Roots</div>
-                  <div className="text-sm font-bold text-[#4A9EFF] mt-0.5">
-                    {agent.anchoredRootsCount}
+              ) : (
+                <div className="grid grid-cols-3 gap-2 mb-4 font-mono text-center">
+                  <div className="bg-[#0E141C] border border-[#1E2836] p-2">
+                    <div className="text-[10px] text-[#64748B] uppercase">AIS Trust Score</div>
+                    <div className="text-sm font-bold text-[#10B981] mt-0.5">
+                      {agent.currentAis ? `${agent.currentAis.toFixed(1)}/100` : 'N/A'}
+                    </div>
+                  </div>
+                  <div className="bg-[#0E141C] border border-[#1E2836] p-2">
+                    <div className="text-[10px] text-[#64748B] uppercase">Anchored Roots</div>
+                    <div className="text-sm font-bold text-[#4A9EFF] mt-0.5">
+                      {agent.anchoredRootsCount}
+                    </div>
+                  </div>
+                  <div className="bg-[#0E141C] border border-[#1E2836] p-2">
+                    <div className="text-[10px] text-[#64748B] uppercase">Intents Evaluated</div>
+                    <div className="text-sm font-bold text-white mt-0.5">
+                      {agent.intentsEvaluated.toLocaleString()}
+                    </div>
                   </div>
                 </div>
-                <div className="bg-[#0E141C] border border-[#1E2836] p-2">
-                  <div className="text-[10px] text-[#64748B] uppercase">Intents Evaluated</div>
-                  <div className="text-sm font-bold text-white mt-0.5">
-                    {agent.intentsEvaluated.toLocaleString()}
-                  </div>
-                </div>
-              </div>
+              )}
             </div>
 
             {/* Wallet & Action Bar */}

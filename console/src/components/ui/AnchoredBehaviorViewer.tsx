@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import {
   ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, ExternalLink,
-  Layers, RefreshCw, Terminal, Clock, Fingerprint, Lock, ArrowUpRight
+  Layers, RefreshCw, Terminal, Clock, Fingerprint, Lock, ArrowUpRight,
+  Radio, Zap
 } from 'lucide-react';
 import {
   generateSampleAnchors, generateSampleBccIntents,
   type AnchoredBehaviorRecord, type BccIntentAuditLog
 } from '../../services/deviceAgents';
+import { baseSepoliaEvents } from '../../services/baseSepoliaEvents';
 import { EXPLORER_URL } from '../../constants';
 
 export function AnchoredBehaviorViewer() {
@@ -15,16 +17,31 @@ export function AnchoredBehaviorViewer() {
   const [intents, setIntents] = useState<BccIntentAuditLog[]>([]);
   const [filterQuery, setFilterQuery] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [liveBlockNumber, setLiveBlockNumber] = useState<number>(0);
+  const [isLiveListening, setIsLiveListening] = useState(true);
 
   const loadData = () => {
     setIsRefreshing(true);
     setAnchors(generateSampleAnchors(12));
     setIntents(generateSampleBccIntents(16));
-    setTimeout(() => setIsRefreshing(false), 400);
+    baseSepoliaEvents.getCurrentBlock().then(b => {
+      if (b > 0) setLiveBlockNumber(b);
+      setIsRefreshing(false);
+    });
   };
 
   useEffect(() => {
     loadData();
+
+    // Subscribe to live Base Sepolia block arrival & anchor updates
+    const unsubscribe = baseSepoliaEvents.subscribeAnchors((newRecord) => {
+      setLiveBlockNumber(newRecord.blockNumber || 0);
+      setAnchors((prev) => [newRecord, ...prev.slice(0, 24)]);
+    }, 6000);
+
+    return () => {
+      unsubscribe();
+    };
   }, []);
 
   const filteredAnchors = anchors.filter(
@@ -49,9 +66,17 @@ export function AnchoredBehaviorViewer() {
           background: 'rgba(15, 23, 42, 0.6)', border: '1px solid rgba(255, 255, 255, 0.08)',
           borderRadius: 0, padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.4rem'
         }}>
-          <span style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Anchored Merkle Epochs
-          </span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Anchored Merkle Epochs
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <span className="inline-block w-2 h-2 rounded-full bg-[#10b981] animate-pulse"></span>
+              <span style={{ fontSize: '0.7rem', color: '#10b981', fontFamily: 'monospace' }}>
+                LIVE BLK {liveBlockNumber > 0 ? `#${liveBlockNumber}` : 'CONNECTING...'}
+              </span>
+            </div>
+          </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
             <span style={{ fontSize: '1.8rem', fontWeight: 800, color: '#f8fafc' }}>
               {anchors.length} Roots
@@ -59,7 +84,7 @@ export function AnchoredBehaviorViewer() {
             <span style={{ fontSize: '0.8rem', color: '#34d399' }}>Base Sepolia Synced</span>
           </div>
           <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
-            Cryptographically anchored state checkpoints verified by the Rust Oracle.
+            Cryptographically anchored state checkpoints verified by the Rust Oracle and Base Sepolia contracts.
           </span>
         </div>
 
@@ -129,8 +154,13 @@ export function AnchoredBehaviorViewer() {
           </button>
         </div>
 
-        {/* Filter and Refresh */}
+        {/* Filter, Event Listener Status and Refresh */}
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <div className="flex items-center space-x-1.5 px-2.5 py-1 text-xs font-mono bg-[#111827] border border-[#374151] text-[#9CA3AF]">
+            <Radio className="w-3.5 h-3.5 text-[#10B981] animate-pulse" />
+            <span>RPC 84532 LISTENER ACTIVE</span>
+          </div>
+
           <input
             type="text"
             placeholder="Filter records or roots..."
@@ -138,137 +168,152 @@ export function AnchoredBehaviorViewer() {
             onChange={(e) => setFilterQuery(e.target.value)}
             style={{
               background: '#161b22', border: '1px solid #30363d', borderRadius: 0,
-              padding: '0.45rem 0.75rem', color: '#f8fafc', fontSize: '0.82rem', width: '220px'
+              padding: '0.4rem 0.8rem', color: '#c9d1d9', fontSize: '0.85rem', width: '220px'
             }}
           />
           <button
             onClick={loadData}
             disabled={isRefreshing}
             style={{
-              display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 0.75rem',
-              background: '#21262d', border: '1px solid #30363d', color: '#f8fafc', fontSize: '0.82rem',
-              cursor: 'pointer', borderRadius: 0
+              padding: '0.4rem 0.8rem', borderRadius: 0, border: '1px solid #30363d',
+              background: '#21262d', color: '#c9d1d9', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem',
+              fontSize: '0.85rem'
             }}
           >
-            <RefreshCw size={14} className={isRefreshing ? 'animate-spin' : ''} /> Refresh
+            <RefreshCw size={14} className={isRefreshing ? 'animate-spin' : ''} />
+            Refresh
           </button>
         </div>
       </div>
 
-      {/* Main Content Table */}
+      {/* Main Content Area */}
       {activeTab === 'anchors' ? (
-        <div style={{ border: '1px solid #30363d', background: '#0d1117', overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
-            <thead>
-              <tr style={{ background: '#161b22', borderBottom: '1px solid #30363d', color: '#8b949e' }}>
-                <th style={{ padding: '0.75rem 1rem' }}>Epoch</th>
-                <th style={{ padding: '0.75rem 1rem' }}>Agent Handle</th>
-                <th style={{ padding: '0.75rem 1rem' }}>Anchored Merkle Root</th>
-                <th style={{ padding: '0.75rem 1rem' }}>Leaves</th>
-                <th style={{ padding: '0.75rem 1rem' }}>Proof Protocol</th>
-                <th style={{ padding: '0.75rem 1rem' }}>On-Chain Anchor</th>
-                <th style={{ padding: '0.75rem 1rem' }}>Timestamp</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredAnchors.map((row) => (
-                <tr key={row.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
-                  <td style={{ padding: '0.75rem 1rem', fontFamily: 'monospace', color: '#00e5ff', fontWeight: 600 }}>
-                    #{row.epoch}
-                  </td>
-                  <td style={{ padding: '0.75rem 1rem', color: '#f8fafc', fontWeight: 600 }}>
-                    {row.agentHandle}
-                  </td>
-                  <td style={{ padding: '0.75rem 1rem' }}>
-                    <code style={{ color: '#38bdf8', fontSize: '0.8rem' }}>
-                      {row.merkleRoot.slice(0, 14)}...{row.merkleRoot.slice(-10)}
-                    </code>
-                  </td>
-                  <td style={{ padding: '0.75rem 1rem', color: '#cbd5e1' }}>
-                    {row.leafCount} items
-                  </td>
-                  <td style={{ padding: '0.75rem 1rem' }}>
-                    <span style={{
-                      background: 'rgba(99, 102, 241, 0.15)', color: '#a78bfa',
-                      padding: '0.15rem 0.45rem', fontSize: '0.75rem', borderRadius: 0
-                    }}>
-                      {row.integrityProofType}
-                    </span>
-                  </td>
-                  <td style={{ padding: '0.75rem 1rem' }}>
-                    {row.transactionHash ? (
-                      <a
-                        href={`${EXPLORER_URL}/tx/${row.transactionHash}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{
-                          display: 'flex', alignItems: 'center', gap: '0.3rem',
-                          color: '#34d399', textDecoration: 'none', fontSize: '0.8rem'
-                        }}
-                      >
-                        <code>{row.transactionHash.slice(0, 8)}...</code>
-                        <ExternalLink size={12} />
-                      </a>
-                    ) : (
-                      <span style={{ color: '#8b949e' }}>Pending</span>
-                    )}
-                  </td>
-                  <td style={{ padding: '0.75rem 1rem', color: '#8b949e', fontSize: '0.8rem' }}>
-                    {new Date(row.timestamp).toLocaleTimeString()}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div style={{
+          background: '#0d1117', border: '1px solid #30363d', borderRadius: 0, overflow: 'hidden'
+        }}>
+          <div style={{
+            display: 'grid', gridTemplateColumns: '80px 140px 1.5fr 90px 180px 110px 100px',
+            padding: '0.6rem 1rem', background: '#161b22', borderBottom: '1px solid #30363d',
+            fontSize: '0.75rem', fontWeight: 600, color: '#8b949e', textTransform: 'uppercase', letterSpacing: '0.05em'
+          }}>
+            <div>Epoch</div>
+            <div>Agent</div>
+            <div>Merkle Root Hash</div>
+            <div>Leaves</div>
+            <div>Proof Type</div>
+            <div>Timestamp</div>
+            <div style={{ textAlign: 'right' }}>Explorer</div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            {filteredAnchors.map((anchor) => (
+              <div
+                key={anchor.id}
+                style={{
+                  display: 'grid', gridTemplateColumns: '80px 140px 1.5fr 90px 180px 110px 100px',
+                  padding: '0.75rem 1rem', borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+                  alignItems: 'center', fontSize: '0.82rem', fontFamily: 'monospace'
+                }}
+              >
+                <div style={{ color: '#00e5ff', fontWeight: 600 }}>
+                  #{anchor.epoch}
+                </div>
+                <div style={{ color: '#f0f6fc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  @{anchor.agentHandle}
+                </div>
+                <div style={{ color: '#8b949e', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {anchor.merkleRoot}
+                </div>
+                <div style={{ color: '#c9d1d9' }}>
+                  {anchor.leafCount} items
+                </div>
+                <div>
+                  <span style={{
+                    padding: '0.2rem 0.5rem', borderRadius: 0, fontSize: '0.72rem',
+                    background: anchor.integrityProofType === 'snark-zkp' ? 'rgba(167, 139, 250, 0.15)' : 'rgba(52, 211, 153, 0.15)',
+                    color: anchor.integrityProofType === 'snark-zkp' ? '#a78bfa' : '#34d399',
+                    border: `1px solid ${anchor.integrityProofType === 'snark-zkp' ? 'rgba(167, 139, 250, 0.3)' : 'rgba(52, 211, 153, 0.3)'}`
+                  }}>
+                    {anchor.integrityProofType.toUpperCase()}
+                  </span>
+                </div>
+                <div style={{ color: '#8b949e', fontSize: '0.75rem' }}>
+                  {new Date(anchor.timestamp).toLocaleTimeString()}
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  {anchor.transactionHash ? (
+                    <a
+                      href={`${EXPLORER_URL}/tx/${anchor.transactionHash}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: '#58a6ff', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}
+                    >
+                      Verify <ArrowUpRight size={13} />
+                    </a>
+                  ) : (
+                    <span style={{ color: '#6e7681' }}>Pending</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       ) : (
-        <div style={{ border: '1px solid #30363d', background: '#0d1117', overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
-            <thead>
-              <tr style={{ background: '#161b22', borderBottom: '1px solid #30363d', color: '#8b949e' }}>
-                <th style={{ padding: '0.75rem 1rem' }}>Decision</th>
-                <th style={{ padding: '0.75rem 1rem' }}>Intent Action</th>
-                <th style={{ padding: '0.75rem 1rem' }}>Agent</th>
-                <th style={{ padding: '0.75rem 1rem' }}>Intended State Hash</th>
-                <th style={{ padding: '0.75rem 1rem' }}>Enforcement Reason</th>
-                <th style={{ padding: '0.75rem 1rem' }}>Timestamp</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredIntents.map((i) => (
-                <tr key={i.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
-                  <td style={{ padding: '0.75rem 1rem' }}>
-                    <span style={{
-                      display: 'inline-flex', alignItems: 'center', gap: '0.3rem',
-                      padding: '0.2rem 0.5rem', borderRadius: 0, fontSize: '0.75rem', fontWeight: 700,
-                      background: i.authorized ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                      color: i.authorized ? '#34d399' : '#f87171'
-                    }}>
-                      {i.authorized ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
-                      {i.authorized ? 'PERMIT' : 'BLOCK'}
-                    </span>
-                  </td>
-                  <td style={{ padding: '0.75rem 1rem', color: '#f8fafc', fontWeight: 600 }}>
-                    {i.action}
-                  </td>
-                  <td style={{ padding: '0.75rem 1rem', color: '#cbd5e1' }}>
-                    {i.agentHandle}
-                  </td>
-                  <td style={{ padding: '0.75rem 1rem' }}>
-                    <code style={{ color: '#00e5ff', fontSize: '0.78rem' }}>
-                      {i.intendedStateHash.slice(0, 12)}...
-                    </code>
-                  </td>
-                  <td style={{ padding: '0.75rem 1rem', color: i.authorized ? '#8b949e' : '#fca5a5', fontSize: '0.8rem' }}>
-                    {i.reason}
-                  </td>
-                  <td style={{ padding: '0.75rem 1rem', color: '#8b949e', fontSize: '0.8rem' }}>
-                    {new Date(i.timestamp).toLocaleTimeString()}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div style={{
+          background: '#0d1117', border: '1px solid #30363d', borderRadius: 0, overflow: 'hidden'
+        }}>
+          <div style={{
+            display: 'grid', gridTemplateColumns: '120px 140px 180px 1.5fr 100px 120px',
+            padding: '0.6rem 1rem', background: '#161b22', borderBottom: '1px solid #30363d',
+            fontSize: '0.75rem', fontWeight: 600, color: '#8b949e', textTransform: 'uppercase', letterSpacing: '0.05em'
+          }}>
+            <div>Status</div>
+            <div>Agent</div>
+            <div>Intent Type</div>
+            <div>Target / Action Details</div>
+            <div>Nonce</div>
+            <div style={{ textAlign: 'right' }}>Timestamp</div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            {filteredIntents.map((intent) => (
+              <div
+                key={intent.id}
+                style={{
+                  display: 'grid', gridTemplateColumns: '120px 140px 180px 1.5fr 100px 120px',
+                  padding: '0.75rem 1rem', borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+                  alignItems: 'center', fontSize: '0.82rem', fontFamily: 'monospace'
+                }}
+              >
+                <div>
+                  <span style={{
+                    padding: '0.2rem 0.5rem', borderRadius: 0, fontSize: '0.72rem',
+                    background: intent.authorized ? 'rgba(52, 211, 153, 0.15)' : 'rgba(248, 113, 113, 0.15)',
+                    color: intent.authorized ? '#34d399' : '#f87171',
+                    border: `1px solid ${intent.authorized ? 'rgba(52, 211, 153, 0.3)' : 'rgba(248, 113, 113, 0.3)'}`
+                  }}>
+                    {intent.authorized ? 'ALLOWED' : 'BLOCKED'}
+                  </span>
+                </div>
+                <div style={{ color: '#f0f6fc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  @{intent.agentHandle}
+                </div>
+                <div style={{ color: '#58a6ff' }}>
+                  {intent.intentType}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
+                  <span style={{ color: '#f0f6fc' }}>{intent.action}</span>
+                  <span style={{ color: '#8b949e', fontSize: '0.72rem' }}>{intent.reason}</span>
+                </div>
+                <div style={{ color: '#8b949e' }}>
+                  #{intent.nonce}
+                </div>
+                <div style={{ color: '#8b949e', fontSize: '0.75rem', textAlign: 'right' }}>
+                  {new Date(intent.timestamp).toLocaleTimeString()}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>
