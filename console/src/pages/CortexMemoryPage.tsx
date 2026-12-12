@@ -55,14 +55,42 @@ export function CortexMemoryPage() {
         setStatus(statusRes.value);
       }
 
-      // Query memories for the scope or search query
-      const query = searchQuery.trim() || (selectedScope === 'shared' ? 'architecture decision rule' : selectedScope);
+      // Query real memories from Super-Cortex /api/memories endpoint
       try {
-        const results = await graphMemory.search(query, 25);
-        setMemories(results);
+        const memResp = await graphMemory.memories({
+          scope: selectedScope,
+          q: searchQuery.trim() || undefined,
+          limit: 50,
+        });
+        const mappedMemories: Memory[] = (memResp.memories || []).map((m: any) => ({
+          id: m.id || `mem_${Math.random().toString(36).substring(2, 9)}`,
+          content: m.text || m.content || '',
+          content_hash: m.content_hash || '',
+          status: m.lifecycle_status || m.status || 'active',
+          source: {
+            role: m.scope || selectedScope,
+            metadata: {
+              scope: m.scope,
+              namespace: m.namespace,
+              created_at: m.created_at,
+              agent_id: m.agent_id,
+            },
+          },
+          quarantine_reasons: m.quarantine_reasons || [],
+          supersedes_id: m.supersedes_id || null,
+          evidence_class: m.epistemic_class || m.evidence_class || 'FACT',
+          ...m,
+        }));
+        setMemories(mappedMemories);
       } catch {
-        // Fallback: graph search may return empty without failure
-        setMemories([]);
+        // Fallback: search endpoint if /api/memories query failed
+        try {
+          const query = searchQuery.trim() || (selectedScope === 'shared' ? 'architecture decision rule' : selectedScope);
+          const results = await graphMemory.search(query, 25);
+          setMemories(results);
+        } catch {
+          setMemories([]);
+        }
       }
     } catch (err) {
       console.warn('Cortex memory fetch error:', err);

@@ -92,4 +92,39 @@ describe('ShieldTelemetryClient', () => {
     const result = await client.probe();
     expect(result).toBeNull();
   });
+
+  it('fetches posture, ports, and activity series with authorization', async () => {
+    const mockPosture = {
+      device_id: 'dev-1',
+      tpm_present: true,
+      firewall_active: true,
+      secure_boot: true,
+      disk_encrypted: true,
+      keyfile_permissions_ok: true,
+      receipt_chain_valid: true,
+      checked_at: '2026-12-12T00:00:00Z',
+    };
+    const mockPorts = {
+      ports: [{ port: 8788, protocol: 'tcp', state: 'LISTEN', pid: 1234, process_name: 'shield' }],
+      total: 1,
+      captured_at: '2026-12-12T00:00:00Z',
+    };
+    const mockSeries = {
+      buckets: [{ timestamp: '2026-12-12T00:00:00Z', blocked_egress: 0, shadow_ai_alerts: 0, mcp_actions: 5, containment_events: 1 }],
+      window_minutes: 60,
+    };
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({ ok: true, json: async () => mockPosture } as Response)
+      .mockResolvedValueOnce({ ok: true, json: async () => mockPorts } as Response)
+      .mockResolvedValueOnce({ ok: true, json: async () => mockSeries } as Response);
+
+    const posture = await client.getPosture();
+    const ports = await client.getPorts();
+    const series = await client.getActivitySeries();
+
+    expect(posture).toEqual(mockPosture);
+    expect(ports).toEqual(mockPorts);
+    expect(series).toEqual(mockSeries);
+  });
 });
