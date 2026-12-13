@@ -1,6 +1,12 @@
 # Render compute + Supabase state: the ecosystem storage pattern
 
-**Status:** plan, approved conversationally 2026-11-05. Not executed.
+**Status:** plan approved 2026-11-05 and **executed the same day** — see the
+§5A execution log (Phases 0–6 PASS; Render Postgres deleted). The header
+originally read "Not executed" and was corrected 2026-12-13. Path names below
+are historical: `integrity-userapi/` is now `backend/` and
+`integrity-dashboard/` is now `console/` in this repository. §6's identity
+proposal remains undecided, though Supabase Auth sign-in has since been wired
+into the backend (`backend/app/supabase_auth.py`).
 **Driver:** `integrity-userapi-db` (Render, free plan) has `expiresAt: 2026-12-04`. Free Render
 Postgres is **deleted** at expiry, so this has a dated deadline independent of any new work.
 **First migration:** `integrity-userapi`. Cortex and Shield follow once proven.

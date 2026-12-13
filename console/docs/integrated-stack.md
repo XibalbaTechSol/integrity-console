@@ -1,22 +1,17 @@
 # Integrated local stack
 
-Run the complete dashboard integration stack from the `integrity-core` root:
+The integrated stack is launched from the `integrity-core` repository (its
+`scripts/dev-integrated-stack.sh` and `docker-compose.integrations.yml` live
+there, not in this repo). From this console's perspective, the wiring it must
+satisfy is the canonical local port map in [local-stack.md](local-stack.md):
+Oracle `:8080`, BCC `:8000`, user API `:8090`, Shield backend `:8435`
+(via the Vite `/api/shield` proxy), Super-Cortex `:4174` (via the Vite
+`/cortex-api` proxy), dashboard `:5173`. The retired Cortex `:8420` and
+Shield `:8765` ports must not be revived.
 
-```bash
-./scripts/dev-integrated-stack.sh
-```
-
-The script applies `docker-compose.integrations.yml` over the core compose
-file. In addition to Oracle, BCC middleware, User API, OPA, and the Shield
-enforcement daemon, it starts:
-
-- Cortex local API at `http://localhost:8420`
-- Shield backend API at `http://localhost:8765`
-- Dashboard at `http://localhost:5173`
-
-Cortex data and Shield backend data use separate named volumes. Cortex remains
-the authority for its profile-scoped memory; Shield remains the authority for
-endpoint enforcement and its local evidence store.
+Cortex remains the authority for its profile-scoped memory; Shield remains
+the authority for endpoint enforcement and its local evidence store; the
+console only reads and presents their state.
 
 This is a local integration environment. It does not establish production,
 testnet, external-counterparty, or compliance evidence.

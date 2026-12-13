@@ -12,14 +12,12 @@ stores only a DID pointer, never a cache of full agent state.
 from __future__ import annotations
 
 import asyncio
-import os
 import secrets
-import subprocess
 from uuid import UUID
 
 import asyncpg
 import httpx
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Response, status
 from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -769,21 +767,20 @@ async def activate_policy_pack(
 # --- Demo runs ------------------------------------------------------------------
 
 
-def run_demo_script():
-    project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
-    try:
-        subprocess.run(["make", "demo"], cwd=project_root, check=True)
-    except Exception as e:
-        print(f"Failed to run demo script: {e}")
-
 @app.post(
     "/demo/run", response_model=DemoRunResponse, status_code=status.HTTP_201_CREATED
 )
 async def start_demo_run(
-    background_tasks: BackgroundTasks,
     user_id: str = Depends(get_current_user_id),
     pool: asyncpg.Pool = Depends(get_pool),
 ) -> DemoRunResponse:
+    """Record a requested demo run (authenticated, owner-scoped).
+
+    This service deliberately does NOT execute the demo itself: it used to
+    shell out to `make demo`, a target that does not exist in this repo.
+    The run stays `pending` until an external executor (console/demo)
+    picks it up and reports transitions via PATCH /demo/runs/{run_id}.
+    """
     row = await pool.fetchrow(
         """
         INSERT INTO demo_runs (user_id, status) VALUES ($1, 'pending')
@@ -791,7 +788,6 @@ async def start_demo_run(
         """,
         UUID(user_id),
     )
-    background_tasks.add_task(run_demo_script)
     return DemoRunResponse(**dict(row))
 
 

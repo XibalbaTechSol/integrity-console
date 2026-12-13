@@ -4,6 +4,17 @@ Allows Integrity Console (`integrity-dashboard`) deployed on Render to query all
 Oracle (`/v1/*`), BCC (`/v1/admin/*`), Shield (`/api/shield/*`), and Cortex (`/cortex-api/api/*`)
 read surfaces directly from the shared Supabase Postgres state layer without requiring
 localhost daemons.
+
+Authorization (default-deny): every route on this router requires an
+authenticated user-API identity (JWT Bearer/session cookie or developer API
+key, via `app.deps.get_current_user_id`) -- the router-level dependency below
+applies to all routes, including health checks. The admin surfaces
+(`GET|PUT /v1/admin/clinical-allowlist`, `POST /v1/audit/ingest`) additionally
+require `app.deps.get_admin_user_id`: an authenticated identity on the
+deployment-configured admin allowlist (fail-closed when unconfigured; there
+is no RBAC yet). Shield/Cortex tenant scope comes from deployment config
+(`SHIELD_TENANT_ID` / `CORTEX_TENANT_ID`), never a hardcoded tenant and never
+caller selection; unset config fails closed.
 """
 from __future__ import annotations
 
@@ -21,9 +32,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app import oracle_client
 from app.config import Settings
-from app.deps import get_pool, get_settings
+from app.deps import get_admin_user_id, get_current_user_id, get_pool, get_settings
 
-router = APIRouter()
+# Default-deny: no bridge route is reachable unauthenticated.
+router = APIRouter(dependencies=[Depends(get_current_user_id)])
 
 _CLINICAL_ALLOWLIST: list[str] = [
     "did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861",
@@ -513,7 +525,7 @@ async def get_audit_log(
     return out
 
 
-@router.post("/v1/audit/ingest")
+@router.post("/v1/audit/ingest", dependencies=[Depends(get_admin_user_id)])
 async def ingest_audit(body: dict[str, Any], pool: asyncpg.Pool = Depends(get_pool)) -> dict[str, str]:
     row_id = uuid4()
     await pool.execute(
@@ -536,11 +548,9 @@ async def ingest_audit(body: dict[str, Any], pool: asyncpg.Pool = Depends(get_po
 
 @router.get("/v1/benchmarks")
 async def get_benchmarks() -> list[dict[str, Any]]:
-    return [
-        {"model": "gemini-2.5-flash", "provider": "google", "mean_ais": 94.8, "p95_latency_ms": 420.0, "sample_count": 640},
-        {"model": "claude-sonnet-4-6", "provider": "anthropic", "mean_ais": 95.1, "p95_latency_ms": 680.0, "sample_count": 250},
-        {"model": "gpt-5.4", "provider": "openai", "mean_ais": 93.9, "p95_latency_ms": 590.0, "sample_count": 250},
-    ]
+    # No benchmark pipeline feeds this bridge yet. Return empty rather than
+    # fabricated model rows presented as measurements.
+    return []
 
 
 @router.get("/v1/shield/unregistered-agents")
@@ -573,12 +583,12 @@ async def xns_resolve_handle(handle: str, pool: asyncpg.Pool = Depends(get_pool)
     }
 
 
-@router.get("/v1/admin/clinical-allowlist")
+@router.get("/v1/admin/clinical-allowlist", dependencies=[Depends(get_admin_user_id)])
 async def get_clinical_allowlist() -> dict[str, list[str]]:
     return {"agents": _CLINICAL_ALLOWLIST}
 
 
-@router.put("/v1/admin/clinical-allowlist")
+@router.put("/v1/admin/clinical-allowlist", dependencies=[Depends(get_admin_user_id)])
 async def set_clinical_allowlist(body: dict[str, Any]) -> dict[str, list[str]]:
     agents = body.get("agents")
     if isinstance(agents, list):
@@ -589,6 +599,22 @@ async def set_clinical_allowlist(body: dict[str, Any]) -> dict[str, list[str]]:
 
 # --- Shield & Cortex Supabase Snapshot Read Bridges --------------------------
 
+def _resolve_shield_tenant(requested: str | None, settings: Settings) -> str:
+    """The one Shield tenant this deployment serves, from config only.
+
+    Fail closed: unset `SHIELD_TENANT_ID` -> 503 (no hardcoded fallback
+    tenant); a caller asking for any other tenant -> 403 (tenant scope is
+    not caller-selected, so an authenticated user cannot read across
+    tenants by passing a query parameter).
+    """
+    configured = settings.shield_tenant_id.strip()
+    if not configured:
+        raise HTTPException(status_code=503, detail="shield tenant not configured (SHIELD_TENANT_ID)")
+    if requested and requested != configured:
+        raise HTTPException(status_code=403, detail="tenant not authorized for this deployment")
+    return configured
+
+
 @router.get("/api/shield/health")
 async def shield_bridge_health() -> dict[str, Any]:
     return {"ok": True, "service": "xibalba-shield-supabase-bridge"}
@@ -596,16 +622,17 @@ async def shield_bridge_health() -> dict[str, Any]:
 
 @router.get("/api/shield/dashboard-summary")
 async def shield_bridge_dashboard_summary(
-    tenant_id: str = Query(default="jacob-v-universe-org"),
+    tenant_id: str | None = Query(default=None),
     pool: asyncpg.Pool = Depends(get_pool),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    eff_tid = _resolve_shield_tenant(tenant_id, settings)
     snap = await _load_sqlite_snapshot(pool, "shield", "backend.sqlite3")
     if snap is None:
         raise HTTPException(status_code=503, detail="shield snapshot unavailable")
     conn = sqlite3.connect(str(snap))
     conn.row_factory = sqlite3.Row
     try:
-        eff_tid = tenant_id if tenant_id in ("tenant-a", "jacob-v-universe-org") else "jacob-v-universe-org"
         devices = [dict(r) for r in conn.execute("SELECT * FROM devices WHERE tenant_id = ?", (eff_tid,)).fetchall()]
         dec_rows = conn.execute("SELECT action, COUNT(*) AS count FROM decisions WHERE tenant_id = ? GROUP BY action", (eff_tid,)).fetchall()
         obs_rows = conn.execute("SELECT action, SUM(observation_count) AS count FROM decision_observation_rollups WHERE tenant_id = ? GROUP BY action", (eff_tid,)).fetchall()
@@ -642,25 +669,27 @@ async def shield_bridge_dashboard_summary(
 
 @router.get("/api/shield/devices")
 async def shield_bridge_devices(
-    tenant_id: str = Query(default="jacob-v-universe-org"),
+    tenant_id: str | None = Query(default=None),
     pool: asyncpg.Pool = Depends(get_pool),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    summary = await shield_bridge_dashboard_summary(tenant_id=tenant_id, pool=pool)
+    summary = await shield_bridge_dashboard_summary(tenant_id=tenant_id, pool=pool, settings=settings)
     return {"devices": summary["devices"]}
 
 
 @router.get("/api/shield/enforcement-outcomes")
 async def shield_bridge_outcomes(
-    tenant_id: str = Query(default="jacob-v-universe-org"),
+    tenant_id: str | None = Query(default=None),
     pool: asyncpg.Pool = Depends(get_pool),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    eff_tid = _resolve_shield_tenant(tenant_id, settings)
     snap = await _load_sqlite_snapshot(pool, "shield", "backend.sqlite3")
     if snap is None:
         return {"enforcement_outcomes": []}
     conn = sqlite3.connect(str(snap))
     conn.row_factory = sqlite3.Row
     try:
-        eff_tid = tenant_id if tenant_id in ("tenant-a", "jacob-v-universe-org") else "jacob-v-universe-org"
         rows = conn.execute("SELECT outcome_json, received_at FROM enforcement_outcomes WHERE tenant_id = ? ORDER BY id DESC LIMIT 50", (eff_tid,)).fetchall()
         return {"enforcement_outcomes": [{"received_at": r["received_at"], "outcome": json.loads(r["outcome_json"])} for r in rows]}
     finally:
@@ -669,16 +698,17 @@ async def shield_bridge_outcomes(
 
 @router.get("/api/shield/detection-quality")
 async def shield_bridge_quality(
-    tenant_id: str = Query(default="jacob-v-universe-org"),
+    tenant_id: str | None = Query(default=None),
     pool: asyncpg.Pool = Depends(get_pool),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    eff_tid = _resolve_shield_tenant(tenant_id, settings)
     snap = await _load_sqlite_snapshot(pool, "shield", "backend.sqlite3")
     if snap is None:
         return {"detection_quality": []}
     conn = sqlite3.connect(str(snap))
     conn.row_factory = sqlite3.Row
     try:
-        eff_tid = tenant_id if tenant_id in ("tenant-a", "jacob-v-universe-org") else "jacob-v-universe-org"
         rows = conn.execute("SELECT * FROM detection_quality WHERE tenant_id = ? ORDER BY id DESC LIMIT 10", (eff_tid,)).fetchall()
         return {"detection_quality": [dict(r) for r in rows]}
     finally:
@@ -690,13 +720,15 @@ def _is_super_cortex_schema(conn: sqlite3.Connection) -> bool:
     return "lifecycle_status" in cols and "text" in cols
 
 
-async def _load_cortex_db(pool: asyncpg.Pool) -> Path | None:
+async def _load_cortex_db(pool: asyncpg.Pool, settings: Settings) -> Path | None:
     snap = await _load_sqlite_snapshot(pool, "cortex", "provenance.db")
     if snap is not None:
         return snap
-    snap = await _load_sqlite_snapshot(pool, "cortex", "tenants/t-97030dfbcc624f369fea981d252855da/graph-memory.sqlite3")
-    if snap is not None:
-        return snap
+    tenant = settings.cortex_tenant_id.strip()
+    if tenant:
+        snap = await _load_sqlite_snapshot(pool, "cortex", f"tenants/{tenant}/graph-memory.sqlite3")
+        if snap is not None:
+            return snap
     local_sc = Path.home() / ".super-cortex" / "provenance.db"
     if local_sc.exists():
         return local_sc
@@ -704,8 +736,10 @@ async def _load_cortex_db(pool: asyncpg.Pool) -> Path | None:
 
 
 @router.get("/cortex-api/api/status")
-async def cortex_bridge_status(pool: asyncpg.Pool = Depends(get_pool)) -> dict[str, Any]:
-    snap = await _load_cortex_db(pool)
+async def cortex_bridge_status(
+    pool: asyncpg.Pool = Depends(get_pool), settings: Settings = Depends(get_settings)
+) -> dict[str, Any]:
+    snap = await _load_cortex_db(pool, settings)
     if snap is None:
         return {"status": "online", "memories": 0}
     conn = sqlite3.connect(str(snap))
@@ -722,7 +756,7 @@ async def cortex_bridge_status(pool: asyncpg.Pool = Depends(get_pool)) -> dict[s
             r_cnt = conn.execute("SELECT COUNT(*) FROM relations").fetchone()[0]
         return {
             "status": "online",
-            "profile_id": "t-97030dfbcc624f369fea981d252855da",
+            "profile_id": settings.cortex_tenant_id.strip() or None,
             "memories": m_cnt,
             "sessions": s_cnt,
             "entities": e_cnt,
@@ -733,18 +767,17 @@ async def cortex_bridge_status(pool: asyncpg.Pool = Depends(get_pool)) -> dict[s
 
 
 @router.get("/cortex-api/api/stats")
-async def cortex_bridge_stats(pool: asyncpg.Pool = Depends(get_pool)) -> dict[str, Any]:
-    return await cortex_bridge_status(pool=pool)
-
-
-_CORTEX_TENANT_ID = "t-97030dfbcc624f369fea981d252855da"
+async def cortex_bridge_stats(
+    pool: asyncpg.Pool = Depends(get_pool), settings: Settings = Depends(get_settings)
+) -> dict[str, Any]:
+    return await cortex_bridge_status(pool=pool, settings=settings)
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
     return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
 
 
-def cortex_agent_roster(graph_db: Path, tokens_db: Path | None, tenant_id: str = _CORTEX_TENANT_ID) -> list[dict[str, Any]]:
+def cortex_agent_roster(graph_db: Path, tokens_db: Path | None, tenant_id: str = "") -> list[dict[str, Any]]:
     """Every agent Cortex knows for the tenant -- the same union Cortex's own roster serves.
 
     The bridge used to list only agents owning an *active/confirmed* memory, so an agent that
@@ -839,16 +872,18 @@ def cortex_agent_roster(graph_db: Path, tokens_db: Path | None, tenant_id: str =
 
 
 @router.get("/cortex-api/api/agents")
-async def cortex_bridge_agents(pool: asyncpg.Pool = Depends(get_pool)) -> dict[str, Any]:
-    snap = await _load_cortex_db(pool)
+async def cortex_bridge_agents(
+    pool: asyncpg.Pool = Depends(get_pool), settings: Settings = Depends(get_settings)
+) -> dict[str, Any]:
+    snap = await _load_cortex_db(pool, settings)
     if snap is None:
         return {"agents": [], "oracle_reachable": True}
     try:
         tokens = await _load_sqlite_snapshot(pool, "cortex", "identity/ingest_tokens.sqlite3")
     except Exception:
         tokens = None  # identity snapshot is additive; the roster still serves without it
-    agents = cortex_agent_roster(snap, tokens)
-    return {"agents": agents, "oracle_reachable": True, "primary_profile_id": _CORTEX_TENANT_ID}
+    agents = cortex_agent_roster(snap, tokens, settings.cortex_tenant_id.strip())
+    return {"agents": agents, "oracle_reachable": True, "primary_profile_id": settings.cortex_tenant_id.strip() or None}
 
 
 @router.get("/cortex-api/api/agent/{agent_id}/summary")
@@ -856,8 +891,9 @@ async def cortex_bridge_agent_summary(
     agent_id: str,
     limit: int = Query(default=8, ge=1, le=50),
     pool: asyncpg.Pool = Depends(get_pool),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    snap = await _load_cortex_db(pool)
+    snap = await _load_cortex_db(pool, settings)
     if snap is None:
         return {"agent_id": agent_id, "memory_count": 0, "session_count": 0, "recent_memories": []}
     conn = sqlite3.connect(str(snap))
@@ -932,8 +968,9 @@ async def cortex_bridge_sessions(
     agent_id: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=200),
     pool: asyncpg.Pool = Depends(get_pool),
+    settings: Settings = Depends(get_settings),
 ) -> list[dict[str, Any]]:
-    snap = await _load_cortex_db(pool)
+    snap = await _load_cortex_db(pool, settings)
     if snap is None:
         return []
     conn = sqlite3.connect(str(snap))

@@ -1,4 +1,4 @@
-import { ORACLE_URL } from '../config';
+import { BRIDGE_CREDENTIALS, ORACLE_URL } from '../config';
 import { actorOf } from '../chain/v3';
 
 // Mirrors integrity-oracle/backend/src/handlers.rs's response DTOs exactly —
@@ -382,12 +382,11 @@ class OracleError extends Error {
 }
 
 async function get<T>(path: string): Promise<T> {
-    // Oracle's read API is a public/read-only surface in the current deployment and
-    // intentionally uses permissive CORS. Do not send browser credentials here: wildcard
-    // CORS and credentialed requests are incompatible, and the dashboard must not imply
-    // that an Oracle read proves user authorization. Authenticated user scope comes from
-    // userapi's separate HttpOnly session boundary.
-    const res = await fetch(`${ORACLE_URL}${path}`);
+    // Locally this talks to the real Oracle (permissive CORS, no credentials --
+    // wildcard CORS and credentialed requests are incompatible). Hosted, the
+    // same paths are served by the userapi bridges, which require the HttpOnly
+    // session cookie; BRIDGE_CREDENTIALS is 'include' only in that mode.
+    const res = await fetch(`${ORACLE_URL}${path}`, { credentials: BRIDGE_CREDENTIALS });
     if (!res.ok) {
         throw new OracleError(res.status, `Oracle request failed: ${res.status} ${path}`);
     }
@@ -397,6 +396,7 @@ async function get<T>(path: string): Promise<T> {
 async function post<T>(path: string, body: unknown): Promise<T> {
     const res = await fetch(`${ORACLE_URL}${path}`, {
         method: 'POST',
+        credentials: BRIDGE_CREDENTIALS,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
     });

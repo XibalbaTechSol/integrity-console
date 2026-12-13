@@ -2,6 +2,13 @@
 
 Status: design baseline for the protocol control center
 
+> **Design baseline, partially superseded.** The nine-surface sitemap below was
+> not shipped as-is: the current UI has five canonical surfaces (`/dashboard`,
+> `/identity`, `/cortex`, `/shield`, `/intelligence`) with legacy paths
+> redirecting onto them (e.g. `/evidence` → `/intelligence`, not `/records`).
+> The provenance, state-language, and write-gate rules below remain the design
+> intent; current architecture is `../../SPECIFICATION.md`.
+
 ## Product position
 
 Integrity Dashboard is the trusted operational surface for the Integrity Protocol. It has four responsibilities:

@@ -34,7 +34,7 @@ def _tokens(path):
 def test_roster_is_the_union_cortex_serves(tmp_path):
     g, t = tmp_path / "g.sqlite3", tmp_path / "t.sqlite3"
     _graph(g); _tokens(t)
-    by_id = {a["agent_id"]: a for a in cortex_agent_roster(g, t)}
+    by_id = {a["agent_id"]: a for a in cortex_agent_roster(g, t, TENANT)}
     assert set(by_id) == {"did:a", "did:cand", "did:empty", "did:sessiononly", "did:paired", "did:tokenonly"}
     assert by_id["did:cand"]["memories"] == 1       # candidate-only agent was previously dropped
     assert by_id["did:a"]["agent_name"] == "codex"
