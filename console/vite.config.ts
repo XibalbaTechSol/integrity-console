@@ -39,6 +39,15 @@ function withBearer(target: string, tokenFile: string, extra: ProxyOptions = {})
 }
 
 const cortexUrl = process.env.DASHBOARD_CORTEX_URL ?? 'http://127.0.0.1:4174'
+// The proxy attaches a bearer token server-side: refuse to send it over
+// plaintext to a non-loopback target.
+{
+  const target = new URL(cortexUrl)
+  const loopback = ['localhost', '127.0.0.1', '::1'].includes(target.hostname)
+  if (target.protocol !== 'https:' && !(target.protocol === 'http:' && loopback)) {
+    throw new Error('DASHBOARD_CORTEX_URL must be https:// (http only for loopback)')
+  }
+}
 
 const proxy: Record<string, ProxyOptions> = {
   // Canonical Shield control plane (retired 8421/8765 must not be revived).
@@ -53,6 +62,10 @@ const proxy: Record<string, ProxyOptions> = {
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react()],
-  server: { proxy },
-  preview: { proxy },
+  // Loopback only by default: the proxies attach admin bearer tokens, so
+  // a LAN-exposed dev/preview server would hand them to the network.
+  // Docker overrides with an explicit --host 0.0.0.0 inside the container,
+  // where compose publishes the port on 127.0.0.1 only.
+  server: { proxy, host: '127.0.0.1' },
+  preview: { proxy, host: '127.0.0.1' },
 })

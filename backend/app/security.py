@@ -43,7 +43,10 @@ SESSION_COOKIE_NAME = "userapi_session"
 # `Secure` is omitted only for plain-HTTP local dev. Any real deployment terminates TLS in
 # front of this service, where `Secure` must be set or the browser silently drops the cookie.
 _INSECURE_COOKIES = os.environ.get("USERAPI_INSECURE_COOKIES") == "1"
-_COOKIE_SAMESITE = os.environ.get("USERAPI_COOKIE_SAMESITE", "Strict")
+# Allowlist, never interpolate an arbitrary env value into a Set-Cookie header.
+_COOKIE_SAMESITE = {"strict": "Strict", "lax": "Lax", "none": "None"}.get(
+    os.environ.get("USERAPI_COOKIE_SAMESITE", "Strict").strip().lower(), "Strict"
+)
 
 
 def session_cookie_header(token: str, *, max_age: int) -> str:

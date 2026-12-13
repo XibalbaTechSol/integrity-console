@@ -16,23 +16,20 @@ const emitAuthChanged = () => {
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('integrity-auth-changed'));
 };
 
-export const getStoredJwt = (): string | null => {
+// The JWT is kept in memory only for the life of the tab (the durable
+// credential is the HttpOnly cookie). It must never be persisted to
+// localStorage/sessionStorage, where any XSS could exfiltrate a 24h token.
+// Legacy persisted copies from older builds are purged on first read.
+let memoryJwt: string | null = null;
+const purgeLegacyJwt = () => {
     try {
-        const local = window.localStorage?.getItem(JWT_KEY);
-        if (local !== null && local !== undefined) return local;
-        const session = window.sessionStorage?.getItem(JWT_KEY);
-        if (session !== null && session !== undefined) {
-            try {
-                window.localStorage?.setItem(JWT_KEY, session);
-            } catch {
-                // Best-effort only.
-            }
-            return session;
-        }
-        return null;
-    } catch {
-        return null;
-    }
+        window.localStorage?.removeItem(JWT_KEY);
+        window.sessionStorage?.removeItem(JWT_KEY);
+    } catch { /* best-effort */ }
+};
+export const getStoredJwt = (): string | null => {
+    purgeLegacyJwt();
+    return memoryJwt;
 };
 
 // Some browser/embedding contexts throw on any Storage access rather than returning null --
@@ -58,12 +55,8 @@ export const getToken = (): string | null => {
 };
 const setToken = (jwt?: string) => {
     if (jwt) {
-        try {
-            window.localStorage?.setItem(JWT_KEY, jwt);
-            window.sessionStorage?.setItem(JWT_KEY, jwt);
-        } catch {
-            // Best-effort only.
-        }
+        memoryJwt = jwt;
+        purgeLegacyJwt();
     }
     // Only emit on an actual transition -- meIfSignedIn() calls this every time it
     // successfully re-confirms an already-known session, and emitting unconditionally would
@@ -79,12 +72,8 @@ const setToken = (jwt?: string) => {
     emitAuthChanged();
 };
 export const clearToken = () => {
-    try {
-        window.localStorage?.removeItem(JWT_KEY);
-        window.sessionStorage?.removeItem(JWT_KEY);
-    } catch {
-        // Best-effort only.
-    }
+    memoryJwt = null;
+    purgeLegacyJwt();
     if (getToken() === null) return;
     try {
         window.localStorage?.removeItem(AUTHED_KEY);

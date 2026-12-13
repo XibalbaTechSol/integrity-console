@@ -11,8 +11,10 @@ integrity-oracle (e.g. GET /v1/agent/{id}) for `GET /me/agents`.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import secrets
+from urllib.parse import parse_qs, urlsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -28,6 +30,39 @@ def _generate_jwt_secret() -> str:
     return secrets.token_urlsafe(32)
 
 
+def _is_loopback_host(host: str) -> bool:
+    if host in {"localhost", "host.docker.internal"}:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _require_tls_url(name: str, value: str, *, allow_insecure: bool = False) -> None:
+    """Fail closed on plaintext service URLs outside loopback/docker-host.
+
+    A remote http:// oracle/Supabase URL would send bridge traffic (and, for
+    Supabase, the authorize redirect) unencrypted and unauthenticated.
+    Private-network deployments that genuinely terminate elsewhere must opt
+    in explicitly (ALLOW_INSECURE_ORACLE_URL=1), never silently.
+    """
+    if not value:
+        return
+    parts = urlsplit(value)
+    host = parts.hostname or ""
+    if not host or parts.username or parts.password:
+        raise ValueError(f"{name} must be a URL with a host and no embedded credentials")
+    if parts.scheme == "https":
+        return
+    if parts.scheme == "http" and (_is_loopback_host(host) or allow_insecure):
+        return
+    raise ValueError(
+        f"{name} must use https:// outside loopback (got scheme={parts.scheme!r} host={host!r}); "
+        "set the explicit ALLOW_INSECURE_* opt-in only for a trusted private network"
+    )
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -39,12 +74,49 @@ class Settings(BaseSettings):
     # --- integrity-oracle, called over HTTP only -- never a direct chain RPC/web3 dep here ---
     oracle_url: str = "http://localhost:8080"
     oracle_timeout_seconds: float = 5.0
+    # Explicit opt-ins for plaintext on a trusted private network only.
+    allow_insecure_oracle_url: bool = False
+    allow_insecure_database_url: bool = False
 
     # --- JWT auth ---
     jwt_secret: str = Field(default_factory=_generate_jwt_secret)
     jwt_secret: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
     jwt_algorithm: str = "HS256"
     jwt_expiry_minutes: int = 60 * 24  # 24h
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _validate_cors_origins(cls, value: list[str]) -> list[str]:
+        # Credentials are allowed (session cookie), so a wildcard origin or a
+        # plaintext non-loopback origin must never reach CORSMiddleware.
+        for origin in value:
+            parts = urlsplit(origin)
+            host = parts.hostname or ""
+            if origin == "*" or not host or parts.path not in ("", "/") or parts.query or parts.fragment:
+                raise ValueError(f"invalid CORS origin: {origin!r}")
+            if parts.scheme == "http" and not _is_loopback_host(host):
+                raise ValueError(f"CORS origin must use https outside loopback: {origin!r}")
+            if parts.scheme not in ("http", "https"):
+                raise ValueError(f"CORS origin scheme must be http/https: {origin!r}")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_secure_transfer_urls(self) -> "Settings":
+        _require_tls_url("ORACLE_URL", self.oracle_url, allow_insecure=self.allow_insecure_oracle_url)
+        _require_tls_url("SUPABASE_URL", self.supabase_url)
+        parts = urlsplit(self.database_url)
+        host = parts.hostname or ""
+        if parts.scheme not in ("postgresql", "postgres") or not host:
+            raise ValueError("DATABASE_URL must be a postgresql:// URL with a host")
+        if not _is_loopback_host(host) and not self.allow_insecure_database_url:
+            sslmode = (parse_qs(parts.query).get("sslmode") or [""])[0].lower()
+            if sslmode not in ("require", "verify-ca", "verify-full"):
+                raise ValueError(
+                    "DATABASE_URL to a non-loopback host must set sslmode=require "
+                    "(or verify-ca/verify-full); set ALLOW_INSECURE_DATABASE_URL=1 "
+                    "only for a trusted private network"
+                )
+        return self
 
     @model_validator(mode="after")
     def _warn_if_insecure_jwt_secret(self) -> "Settings":
