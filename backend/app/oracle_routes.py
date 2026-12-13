@@ -19,6 +19,7 @@ caller selection; unset config fails closed.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import tempfile
 import time
@@ -55,8 +56,13 @@ async def _load_sqlite_snapshot(pool: asyncpg.Pool, schema: str, key: str) -> Pa
     row = await pool.fetchrow(f"SELECT data FROM {schema}.system_state WHERE key = $1", key)
     if not row or not row["data"]:
         return None
-    tmp_path = Path(tempfile.gettempdir()) / f"userapi_snap_{schema}_{key.replace('/', '_')}"
-    tmp_path.write_bytes(bytes(row["data"]))
+    # Snapshot holds tenant Shield/Cortex state: create it 0600 with an
+    # unpredictable name (mkstemp), never a predictable world-readable path
+    # another local user could pre-create or read.
+    fd, tmp_name = tempfile.mkstemp(prefix="userapi_snap_", suffix=".sqlite")
+    tmp_path = Path(tmp_name)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(bytes(row["data"]))
     _SNAPSHOT_CACHE[cache_key] = (now, tmp_path)
     return tmp_path
 

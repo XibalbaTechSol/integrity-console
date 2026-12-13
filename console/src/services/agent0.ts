@@ -1,6 +1,7 @@
 import { ethers } from 'ethers';
 import { oracle, type Erc8004BindingDto } from './oracle';
 import { BASE_SEPOLIA_CHAIN_ID, EXPLORER_URL } from '../constants';
+import { isSecureTransferUrl } from '../config';
 
 export const BASE_SEPOLIA_IDENTITY_REGISTRY = '0x8004A818BFB912233c491871b3d84c89A494BD9e';
 export const BASE_SEPOLIA_REPUTATION_REGISTRY = '0x8004B663d2C044B22d3CEeb3f8a0Aeb514787aDb';
@@ -292,9 +293,9 @@ export async function fetchAgent0Record(tokenId: string, customProvider?: any): 
     } catch {
       doc = {};
     }
-  } else if (uri.startsWith('http://') || uri.startsWith('https://')) {
+  } else if (isSecureTransferUrl(uri)) {
     try {
-      const res = await fetch(uri);
+      const res = await fetch(uri, { credentials: 'omit', referrerPolicy: 'no-referrer' });
       doc = await res.json();
     } catch {
       doc = {};
@@ -727,7 +728,7 @@ export class Agent0MessengerClient {
     const effectiveContextId = opts.newConversation ? null : (opts.contextId ?? this.contextIds[key] ?? null);
 
     // 1. Direct A2A HTTP Request if valid URL provided
-    if (opts.url && (opts.url.startsWith('http://') || opts.url.startsWith('https://'))) {
+    if (opts.url && isSecureTransferUrl(opts.url)) {
       try {
         const payload = {
           kind: 'message',
@@ -742,6 +743,8 @@ export class Agent0MessengerClient {
 
         const res = await fetch(opts.url, {
           method: 'POST',
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
           signal: controller.signal,

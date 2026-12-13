@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+from urllib.parse import urlencode, urlsplit
 from uuid import UUID
 
 import asyncpg
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -74,9 +75,33 @@ app.add_middleware(
     # origin (cors_origins is already an explicit list, never '*', which credentials mode
     # disallows anyway).
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    # Explicit lists, not "*": with credentialed requests a wildcard method/
+    # header allowlist reflects whatever a caller asks for.
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key"],
 )
+
+
+@app.middleware("http")
+async def _security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    if request.url.path not in ("/docs", "/redoc", "/openapi.json"):
+        response.headers.setdefault(
+            "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
+        )
+    # Auth responses carry tokens (body + Set-Cookie); never let a shared
+    # cache or the browser disk cache retain them.
+    if request.url.path.startswith("/auth/"):
+        response.headers["Cache-Control"] = "no-store"
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
+    if request.url.scheme == "https" or forwarded_proto == "https":
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
 
 # Process-local state, same accepted single-process tradeoff as
 # bcc_middleware's AgentCircuitBreaker (see app/login_limiter.py docstring).
@@ -180,10 +205,12 @@ async def _verify_google_credential(body: GoogleAuthRequest, settings: Settings)
     Returns (google_sub, email).
     """
     if body.id_token:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.get(
+        async with httpx.AsyncClient(timeout=10.0, verify=True, follow_redirects=False) as client:
+            # POST form body, never a query string: URLs are written to
+            # proxy/access logs, which would persist the ID token.
+            resp = await client.post(
                 "https://oauth2.googleapis.com/tokeninfo",
-                params={"id_token": body.id_token},
+                data={"id_token": body.id_token},
             )
             if resp.status_code != 200:
                 raise HTTPException(
@@ -231,12 +258,12 @@ async def _verify_google_credential(body: GoogleAuthRequest, settings: Settings)
         if body.code_verifier:
             token_data["code_verifier"] = body.code_verifier
 
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=15.0, verify=True, follow_redirects=False) as client:
             resp = await client.post("https://oauth2.googleapis.com/token", data=token_data)
             if resp.status_code != 200:
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail=f"Google token exchange failed: {resp.text}",
+                    detail="Google token exchange failed",
                 )
             tokens = resp.json()
             access_token = tokens.get("access_token")
@@ -350,7 +377,21 @@ async def oauth_authorize(
             detail=f"Unsupported OAuth provider: {provider}",
         )
     target_redirect = redirect_to or "https://integrity-console-test.onrender.com/auth"
-    auth_url = f"{settings.supabase_url.rstrip('/')}/auth/v1/authorize?provider={provider_name}&redirect_to={target_redirect}"
+    # Open-redirect guard: the post-OAuth landing must be on an origin this
+    # deployment already trusts for credentialed CORS (the console), and
+    # Supabase must be https (enforced in config; re-checked here so a
+    # mutated settings object cannot downgrade it).
+    redirect_parts = urlsplit(target_redirect)
+    redirect_origin = f"{redirect_parts.scheme}://{redirect_parts.netloc}"
+    if redirect_origin not in settings.cors_origins or redirect_parts.username:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="redirect_to origin is not an allowed console origin",
+        )
+    if urlsplit(settings.supabase_url).scheme != "https" and "localhost" not in settings.supabase_url:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Supabase URL must use https")
+    query = urlencode({"provider": provider_name, "redirect_to": target_redirect})
+    auth_url = f"{settings.supabase_url.rstrip('/')}/auth/v1/authorize?{query}"
     return RedirectResponse(auth_url, status_code=status.HTTP_303_SEE_OTHER)
 
 

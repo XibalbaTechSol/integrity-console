@@ -140,14 +140,24 @@ export interface ShieldAuditExport {
 
 const DEFAULT_SHIELD_PORT = 8788;
 const DEFAULT_SHIELD_URL = `http://127.0.0.1:${DEFAULT_SHIELD_PORT}`;
-const DEFAULT_SHIELD_TOKEN = 'BqB0MreEYauUinCzbW_HjPh1UShQsr8BThdwIOfMn4c';
+// No bundled credential: a token compiled into the dashboard is public.
+// Callers that hold a daemon token pass it explicitly / via setToken().
+const DEFAULT_SHIELD_TOKEN = '';
 
 export class ShieldTelemetryClient {
   private baseUrl: string;
   private token: string;
 
   constructor(baseUrl = DEFAULT_SHIELD_URL, token = DEFAULT_SHIELD_TOKEN) {
-    this.baseUrl = baseUrl;
+    // Never send the daemon token over plaintext to a non-loopback host.
+    try {
+      const url = new URL(baseUrl);
+      const loopback = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
+      if (url.protocol === 'http:' && !loopback) url.protocol = 'https:';
+      this.baseUrl = url.toString().replace(/\/$/, '');
+    } catch {
+      this.baseUrl = DEFAULT_SHIELD_URL;
+    }
     this.token = token;
   }
 
@@ -174,7 +184,7 @@ export class ShieldTelemetryClient {
         method: 'GET',
         headers: {
           Accept: 'application/json',
-          Authorization: `Bearer ${this.token}`,
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
         },
       });
       if (!res.ok) return null;
@@ -190,7 +200,7 @@ export class ShieldTelemetryClient {
         method: 'GET',
         headers: {
           Accept: 'application/json',
-          Authorization: `Bearer ${this.token}`,
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
         },
       });
       if (!res.ok) return null;
@@ -206,7 +216,7 @@ export class ShieldTelemetryClient {
         method: 'GET',
         headers: {
           Accept: 'application/json',
-          Authorization: `Bearer ${this.token}`,
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
         },
       });
       if (!res.ok) return null;
@@ -222,7 +232,7 @@ export class ShieldTelemetryClient {
         method: 'GET',
         headers: {
           Accept: 'application/json',
-          Authorization: `Bearer ${this.token}`,
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
         },
       });
       if (!res.ok) return null;
@@ -238,7 +248,7 @@ export class ShieldTelemetryClient {
         method: 'GET',
         headers: {
           Accept: 'application/json',
-          Authorization: `Bearer ${this.token}`,
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
         },
       });
       if (!res.ok) return null;
@@ -254,7 +264,7 @@ export class ShieldTelemetryClient {
         method: 'GET',
         headers: {
           Accept: 'application/json',
-          Authorization: `Bearer ${this.token}`,
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
         },
       });
       if (!res.ok) return null;

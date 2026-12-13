@@ -160,7 +160,7 @@ function userFromResponse(u: UserResponse): User {
   return {
     name: u.name || u.email,
     email: u.email,
-    avatarUrl: u.photoURL || `https://api.dicebear.com/7.x/identicon/svg?seed=${u.email}`,
+    avatarUrl: u.photoURL || `https://api.dicebear.com/7.x/identicon/svg?seed=${encodeURIComponent(u.id)}`,
   };
 }
 

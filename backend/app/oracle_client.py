@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -27,9 +28,9 @@ class AgentLookupResult:
 async def fetch_agent(
     agent_did: str, settings: Settings, pool: Any | None = None
 ) -> AgentLookupResult:
-    url = f"{settings.oracle_url.rstrip('/')}/v1/agent/{agent_did}"
+    url = f"{settings.oracle_url.rstrip('/')}/v1/agent/{quote(agent_did, safe=':')}"
     try:
-        async with httpx.AsyncClient(timeout=settings.oracle_timeout_seconds) as client:
+        async with httpx.AsyncClient(timeout=settings.oracle_timeout_seconds, verify=True, follow_redirects=False) as client:
             resp = await client.get(url)
     except httpx.HTTPError as exc:
         if pool is not None:
@@ -77,7 +78,7 @@ async def oracle_get(path: str, settings: Settings) -> OracleResponse:
     """
     url = f"{settings.oracle_url.rstrip('/')}{path}"
     try:
-        async with httpx.AsyncClient(timeout=settings.oracle_timeout_seconds) as client:
+        async with httpx.AsyncClient(timeout=settings.oracle_timeout_seconds, verify=True, follow_redirects=False) as client:
             resp = await client.get(url)
     except httpx.HTTPError as exc:
         return OracleResponse(status=None, body=None, error=f"oracle unreachable: {exc}")
