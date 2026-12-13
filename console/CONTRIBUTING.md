@@ -1,13 +1,14 @@
-# Contributing to integrity-dashboard
+# Contributing to Integrity Console (frontend)
 
-Thank you for helping improve `integrity-dashboard/`, the operator-dashboard component of
-`integrity-core` (previously developed as a separate `integrity-mvp` repository, now
-stale/superseded). This component values small, reviewable changes backed by reproducible
-evidence.
+Thank you for helping improve `console/`, the operator frontend of the
+`integrity-console` repository (previously developed as `integrity-dashboard/`
+inside `integrity-core`, and before that as a separate `integrity-mvp`
+repository, now stale/superseded). This component values small, reviewable
+changes backed by reproducible evidence.
 
 ## Before you start
 
-1. Read the repository `README.md`, `AGENTS.md`, and relevant specifications.
+1. Read the repository `README.md`, `SPECIFICATION.md`, and relevant specifications.
 2. Search open issues and discussions before proposing duplicate work.
 3. For a substantial change, open an issue or discussion first so scope and design are visible.
 4. Do not include credentials, private keys, personal data, or copied proprietary material.

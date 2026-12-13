@@ -89,3 +89,37 @@ async def get_current_user_id(
         return str(row["user_id"])
 
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="missing bearer token or api key")
+
+
+async def get_admin_user_id(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    api_key: str | None = Header(default=None, alias="X-API-Key"),
+    settings: Settings = Depends(get_settings),
+    pool: asyncpg.Pool = Depends(get_pool),
+) -> str:
+    """Strongest available authorization for admin bridge routes.
+
+    There is no RBAC/roles table yet, so admin = an authenticated identity
+    (JWT session cookie/Bearer, or a developer API key owned by that user --
+    the same two credentials `get_current_user_id` accepts, which keeps
+    machine callers like audit ingest working) whose user id or email is on
+    the deployment-configured allowlist (`ADMIN_USER_IDS` /
+    `ADMIN_USER_EMAILS`, see app/config.py). The allowlist defaults empty
+    and empty means NOBODY is admin: fail closed with 403, never fall back
+    to "any authenticated user". Unauthenticated requests still get 401
+    from `get_current_user_id` first.
+    """
+    user_id = await get_current_user_id(request, credentials, api_key, settings, pool)
+    allowed_ids = {value.strip() for value in settings.admin_user_ids if value.strip()}
+    allowed_emails = {value.strip().lower() for value in settings.admin_user_emails if value.strip()}
+    if user_id in allowed_ids:
+        return user_id
+    if allowed_emails:
+        try:
+            row = await pool.fetchrow("SELECT email FROM users WHERE id = $1", UUID(user_id))
+        except (ValueError, asyncpg.PostgresError):
+            row = None
+        if row is not None and str(row["email"]).lower() in allowed_emails:
+            return user_id
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="admin authorization required")

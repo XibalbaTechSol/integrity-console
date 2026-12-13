@@ -4,6 +4,12 @@ Date: 2026-09-16
 Repository: `integrity-core`
 Dashboard branch: `feat/harness-neutral-agent-runtime`
 
+> **Dated delivery report — not current architecture.** The nine protocol routes
+> described here have since converged onto the five canonical surfaces
+> (`/dashboard`, `/identity`, `/cortex`, `/shield`, `/intelligence`; the old paths
+> redirect), and the frontend now lives in this repository (`console/`).
+> Current architecture: `../../SPECIFICATION.md`.
+
 ## Delivered
 
 - Replaced the legacy dashboard route surface with the protocol control-center routes: Overview, Agent Identity, Integrity Records, Proofs & Verification, Wallet, Transactions, Contracts, Security & Keys, and Activity Log.

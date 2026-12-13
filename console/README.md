@@ -1,8 +1,8 @@
-# Integrity Dashboard
+# Integrity Console — Frontend
 
 > **The Universal Verifiable Operator Window — Frontend Application**
 
-`integrity-dashboard` is the React 18 / Vite / TypeScript / Tailwind web client for `integrity-console`. It serves as the unified operator and auditor window across the four-repository Integrity ecosystem.
+`console/` is the React 18 / Vite 8 / TypeScript / Tailwind CSS 4 web client in the `integrity-console` repository (the npm package is still named `integrity-console-dashboard`). It serves as the unified operator and auditor window across the four-repository Integrity ecosystem. Repository-wide architecture: [../SPECIFICATION.md](../SPECIFICATION.md).
 
 ---
 
@@ -33,9 +33,9 @@ Integrity aligns autonomous machine behavior with cryptographic and thermodynami
 
 ## Authentication & Security
 
-- **OAuth 2.0 & Email/Password:** Federated sign-in using Google and GitHub via the Supabase Auth broker (`ftspunijfgcbkuybobhf.supabase.co`), alongside standard email/password authentication via `integrity-userapi`.
-- **Zero Secrets in Bundle:** All sensitive tokens (Shield admin tokens, Cortex session tokens) are attached server-side via Vite proxies (`/api/shield` and `/cortex-api`) and never bundled into client-side javascript.
-- **Zero Authority:** The dashboard never computes AIS scores, mints DIDs, or enforces policies locally; it honestly reflects verified backend telemetry.
+- **OAuth 2.0 & Email/Password:** Federated sign-in using Google and GitHub via the Supabase Auth broker, plus direct Google sign-in and standard email/password authentication, all against this repo's user API (`backend/`, package name `integrity-userapi`), which issues the session JWT (HttpOnly cookie and/or Bearer). There is no Auth0 and no role-based access control yet.
+- **No service secrets in the bundle (local):** Shield admin and Cortex bearer tokens are attached server-side via the Vite proxies (`/api/shield`, `/cortex-api`) and never compiled into client-side JavaScript. In hosted deployments those surfaces are served by the user API's read bridges instead (see `../SPECIFICATION.md` §5.2). Note the optional `VITE_GRAPH_MEMORY_TOKEN` / `VITE_SHIELD_BACKEND_TOKEN` overrides in `src/config.ts` *would* be bundled if set — leave them unset outside local dev.
+- **Zero Authority:** The dashboard never computes AIS scores, mints DIDs, or enforces policies locally; it honestly reflects backend telemetry, with explicit unavailable states when a source is down. Chain reads/writes go through ethers v6 and the operator's connected browser wallet.
 
 ---
 
@@ -61,7 +61,7 @@ Integrity aligns autonomous machine behavior with cryptographic and thermodynami
 # Install dependencies
 npm ci --legacy-peer-deps
 
-# Start Vite development server with local proxies (ports 5173 / 5189)
+# Start Vite development server with local proxies (http://localhost:5173)
 npm run dev
 
 # Build production bundle (tsc -b && vite build)
@@ -70,14 +70,19 @@ npm run build
 # Preview production build locally
 npm run preview
 
-# Run linter
+# Run linter and unit tests
 npm run lint
+npm test
 ```
 
+Local service wiring (Oracle `:8080`, BCC `:8000`, user API `:8090`, Shield
+`:8435`, Super-Cortex `:4174`) is documented in
+[docs/local-stack.md](docs/local-stack.md).
+
 ### End-to-End Testing
-Playwright E2E suites reside in `e2e/`:
+Playwright E2E suites reside in `e2e/` (the configs boot Vite themselves on `:5189`):
 ```bash
-# Run complete test suite against a running backend
+# Run complete test suite
 npm run test-e2e
 
 # Run focused validation suite with HTML report

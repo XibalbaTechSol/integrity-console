@@ -3,6 +3,11 @@
 Audit date: 2026-09-15
 Repository: `integrity-core`, branch `feat/harness-neutral-agent-runtime`
 
+> **Dated audit snapshot — not current architecture.** The frontend has since
+> moved to this repository (`console/`), routes converged on the five canonical
+> surfaces, and the backend gained hosted Oracle/Shield/Cortex read bridges.
+> Current architecture: `../../SPECIFICATION.md`. Paths below are as of the audit.
+
 ## Runtime inventory
 
 | Domain | Existing source | Current frontend state | Required integration | Validation method |

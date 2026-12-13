@@ -34,7 +34,14 @@ export const CORTEX_UI_URL = import.meta.env.VITE_CORTEX_UI_URL || (IS_HOSTED_US
 // Shield tenants are control-plane namespaces, not agent DIDs. Keep the mapping
 // deployment-configurable; falling back to the selected agent remains useful for
 // isolated demo tenants but must never be mistaken for production identity mapping.
-export const SHIELD_TENANT_ID = import.meta.env.VITE_SHIELD_TENANT_ID || (IS_HOSTED_USERAPI ? 'jacob-v-universe-org' : '');
+// No hardcoded tenant fallback: the backend serves only its configured
+// SHIELD_TENANT_ID and fails closed otherwise, so the console must be built
+// with the matching VITE_SHIELD_TENANT_ID for hosted deployments.
+export const SHIELD_TENANT_ID = import.meta.env.VITE_SHIELD_TENANT_ID || '';
+// Hosted bridge routes on the userapi require the HttpOnly session cookie;
+// the local Oracle/Shield daemons use permissive CORS, which is incompatible
+// with credentialed requests, so only send credentials in hosted mode.
+export const BRIDGE_CREDENTIALS: RequestCredentials = IS_HOSTED_USERAPI ? 'include' : 'omit';
 
 // Cross-UI agent handoff contract. Browser storage is origin-scoped, so the
 // Dashboard, Cortex, and Shield dev UIs cannot share their selected agent via

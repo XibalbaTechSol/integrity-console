@@ -1,4 +1,4 @@
-import { BCC_MIDDLEWARE_URL } from '../config';
+import { BCC_MIDDLEWARE_URL, BRIDGE_CREDENTIALS } from '../config';
 
 // Real client for bcc_middleware's admin endpoints. Only one real, narrow
 // runtime-config surface exists today: the clinical-agent allowlist OPA data
@@ -19,6 +19,9 @@ class BccMiddlewareError extends Error {
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     const res = await fetch(`${BCC_MIDDLEWARE_URL}${path}`, {
         ...options,
+        // Hosted, this path is the userapi bridge's admin route and requires
+        // the session cookie + admin allowlist; locally it is bcc_middleware.
+        credentials: BRIDGE_CREDENTIALS,
         headers: { 'Content-Type': 'application/json', ...(options.headers as Record<string, string>) },
     });
     if (!res.ok) {

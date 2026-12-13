@@ -1,4 +1,4 @@
-import { SHIELD_BACKEND_URL, SHIELD_BACKEND_TOKEN } from '../config';
+import { BRIDGE_CREDENTIALS, SHIELD_BACKEND_URL, SHIELD_BACKEND_TOKEN } from '../config';
 
 // Client for xibalba-shield's backend API (shield/backend/api.py — stdlib http.server,
 // localhost:8765 by default). Admin routes require Bearer token. Device routes require
@@ -55,6 +55,7 @@ async function adminGet<T>(path: string, params?: Record<string, string>, token 
     if (params) Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
     const response = await fetch(url.toString(), {
         headers: authHeaders(token),
+        credentials: BRIDGE_CREDENTIALS,
     });
     if (!response.ok) {
         const body = await response.json().catch(() => ({ error: response.statusText }));
@@ -66,6 +67,7 @@ async function adminGet<T>(path: string, params?: Record<string, string>, token 
 async function adminPost<T>(path: string, payload: Record<string, unknown>, token = SHIELD_BACKEND_TOKEN): Promise<T> {
     const response = await fetch(`${SHIELD_BACKEND_URL}${path}`, {
         method: 'POST',
+        credentials: BRIDGE_CREDENTIALS,
         headers: {
             'Content-Type': 'application/json',
             ...authHeaders(token),
@@ -90,6 +92,7 @@ export const shieldBackend = {
     health: () =>
         fetch(`${SHIELD_BACKEND_URL}/api/shield/health`, {
             headers: authHeaders(SHIELD_BACKEND_TOKEN),
+            credentials: BRIDGE_CREDENTIALS,
         })
             .then(async r => ({ ...(await r.json().catch(() => ({ ok: false, service: 'shield' }))) as { ok: boolean; service: string }, httpStatus: r.status })),
 

@@ -14,8 +14,7 @@ from __future__ import annotations
 import logging
 import secrets
 
-from pydantic import Field
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
@@ -74,6 +73,33 @@ class Settings(BaseSettings):
     # over routine mistakes.
     login_failure_threshold: int = 5
     login_lockout_duration_seconds: int = 300
+
+    # --- Admin authorization (app/deps.py:get_admin_user_id) ---
+    # There is no RBAC/roles table yet, so the strongest available admin gate
+    # is an explicit deployment-configured allowlist: a request to an admin
+    # bridge route (clinical allowlist, audit ingest) must authenticate as a
+    # user (JWT session or that user's developer API key) whose email or user
+    # id appears here. Both default EMPTY and empty means nobody is admin --
+    # fail closed, never "any authenticated user". Set via ADMIN_USER_EMAILS
+    # / ADMIN_USER_IDS as comma-separated values (or a JSON list).
+    admin_user_emails: list[str] = []
+    admin_user_ids: list[str] = []
+
+    @field_validator("admin_user_emails", "admin_user_ids", mode="before")
+    @classmethod
+    def _split_csv(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [part.strip() for part in value.split(",") if part.strip()]
+        return value
+
+    # --- Hosted bridge tenants (app/oracle_routes.py) ---
+    # The Shield/Cortex snapshots are single-tenant deployment state. The
+    # tenant served is deployment configuration, never a hardcoded default
+    # and never caller-selected: empty (unset) fails closed with 503 on the
+    # tenant-scoped bridge reads. Set SHIELD_TENANT_ID / CORTEX_TENANT_ID in
+    # the deployment environment.
+    shield_tenant_id: str = ""
+    cortex_tenant_id: str = ""
 
     # --- App ---
     app_name: str = "integrity-userapi"
