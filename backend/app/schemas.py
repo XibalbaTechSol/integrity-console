@@ -33,13 +33,25 @@ class SupabaseAuthRequest(BaseModel):
     access_token: str
 
 
+class Auth0AuthRequest(BaseModel):
+    """POST /auth/auth0/session body: an Auth0 ID token (preferred) or
+    access token obtained outside the server callback flow."""
+
+    id_token: str | None = None
+    access_token: str | None = None
+
+
 class OAuthProvider(BaseModel):
     id: str
     name: str
+    # Which broker serves this provider on this deployment
+    # ("auth0" | "supabase"); additive, older clients ignore it.
+    broker: str = "supabase"
 
 
 class OAuthProvidersResponse(BaseModel):
     providers: list[OAuthProvider]
+    auth0_configured: bool = False
 
 
 class TokenResponse(BaseModel):

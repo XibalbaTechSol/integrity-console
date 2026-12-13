@@ -23,6 +23,17 @@ from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import db, oracle_client, oracle_routes
+from app.auth0_auth import (
+    FLOW_COOKIE_NAME,
+    FLOW_TTL_SECONDS,
+    SUPPORTED_PROVIDERS as AUTH0_SUPPORTED_PROVIDERS,
+    Auth0Error,
+    Auth0Verifier,
+    decode_flow_cookie,
+    encode_flow_cookie,
+    flow_cookie_header,
+    pkce_pair,
+)
 from app.config import Settings, settings as default_settings
 from app.deps import get_current_token, get_current_user_id, get_pool, get_settings
 from app.login_limiter import LoginRateLimiter
@@ -30,6 +41,7 @@ from app.supabase_auth import SupabaseAuthVerifier
 from app.schemas import (
     AddAgentRequest,
     ApiKeyCreateResponse,
+    Auth0AuthRequest,
     ApiKeyResponse,
     DemoRunResponse,
     DemoRunUpdateRequest,
@@ -355,13 +367,25 @@ async def google_auth(
 
 @app.get("/auth/oauth/providers", response_model=OAuthProvidersResponse)
 async def oauth_providers(settings: Settings = Depends(get_settings)) -> OAuthProvidersResponse:
+    # Auth0 is the preferred broker when configured (unified identity with
+    # Shield/Cortex); Supabase social remains the fallback and its routes
+    # stay live either way.
+    verifier = _auth0_verifier(settings)
+    if verifier.flow_configured:
+        return OAuthProvidersResponse(
+            providers=[
+                {"id": "google", "name": "Google", "broker": "auth0"},
+                {"id": "github", "name": "GitHub", "broker": "auth0"},
+            ],
+            auth0_configured=True,
+        )
     providers = []
     if settings.supabase_url:
         providers.extend([
-            {"id": "google", "name": "Google"},
-            {"id": "github", "name": "GitHub"},
+            {"id": "google", "name": "Google", "broker": "supabase"},
+            {"id": "github", "name": "GitHub", "broker": "supabase"},
         ])
-    return OAuthProvidersResponse(providers=providers)
+    return OAuthProvidersResponse(providers=providers, auth0_configured=False)
 
 
 @app.get("/auth/oauth/{provider}/authorize")
@@ -446,6 +470,274 @@ async def supabase_auth(
     token = create_access_token(user_id=str(row["id"]), settings=settings)
     response.headers.append("Set-Cookie", session_cookie_header(token, max_age=settings.jwt_expiry_minutes * 60))
     return TokenResponse(access_token=token)
+
+
+# --- Auth0 Universal Login ---------------------------------------------------
+#
+# Unified human identity with xibalba-shield / super-cortex (same tenant,
+# Google + GitHub connections), alongside -- not replacing -- the password,
+# Google-direct, and Supabase paths above. Authorization-code + PKCE with a
+# server callback (the super-cortex pattern); a verified Auth0 identity is
+# exchanged for the same local JWT/session cookie as every other login.
+# Unconfigured deployments fail closed with 503.
+
+
+def _auth0_verifier(settings: Settings) -> Auth0Verifier:
+    return Auth0Verifier(
+        settings.auth0_domain,
+        client_id=settings.auth0_client_id,
+        client_secret=settings.auth0_client_secret,
+        callback_url=settings.auth0_callback_url,
+        audience=settings.auth0_audience,
+    )
+
+
+def _validated_console_redirect(
+    redirect_to: str | None, settings: Settings
+) -> str:
+    """Post-login landing must be on a credentialed-CORS console origin
+    (same open-redirect guard as the Supabase authorize route)."""
+    target = redirect_to or "https://integrity-console-test.onrender.com/auth"
+    parts = urlsplit(target)
+    origin = f"{parts.scheme}://{parts.netloc}"
+    if origin not in settings.cors_origins or parts.username:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="redirect_to origin is not an allowed console origin",
+        )
+    return target
+
+
+async def _login_from_auth0_claims(pool: asyncpg.Pool, claims: dict) -> str:
+    """Resolve verified Auth0 claims to a local user id, creating/linking
+    the account on first login. Repeat logins key on ``auth0_sub``; email
+    linking/creation requires a verified email claim, so an unverified
+    social email can never take over (or squat) a local account."""
+    sub = str(claims.get("sub") or "").strip()
+    email = str(claims.get("email") or "").strip().lower()
+    if not sub:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Auth0 token missing subject",
+        )
+    row = await pool.fetchrow("SELECT id FROM users WHERE auth0_sub = $1", sub)
+    if row is not None:
+        return str(row["id"])
+    if not email or claims.get("email_verified") not in (True, "true", "True", 1):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Auth0 identity has no verified email; cannot link or create a console account",
+        )
+    row = await pool.fetchrow("SELECT id, auth0_sub FROM users WHERE email = $1", email)
+    if row is not None:
+        if row["auth0_sub"] and row["auth0_sub"] != sub:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="email is already linked to a different Auth0 identity",
+            )
+        await pool.execute(
+            "UPDATE users SET auth0_sub = $1 WHERE id = $2", sub, row["id"]
+        )
+        return str(row["id"])
+    row = await pool.fetchrow(
+        "INSERT INTO users (email, auth0_sub) VALUES ($1, $2) RETURNING id",
+        email,
+        sub,
+    )
+    # Auto-provision app custodial wallet with dev faucet (same as the
+    # Google/Supabase first-login paths).
+    await pool.execute(
+        """
+        INSERT INTO user_wallets (user_id, app_wallet_address, itk_balance_wei)
+        VALUES ($1, $2, $3)
+        ON CONFLICT (user_id) DO NOTHING
+        """,
+        row["id"],
+        "0x" + secrets.token_hex(20),
+        _DEV_FAUCET_WEI,
+    )
+    return str(row["id"])
+
+
+@app.get("/auth/auth0/{provider}/authorize")
+async def auth0_authorize(
+    provider: str,
+    redirect_to: str | None = None,
+    settings: Settings = Depends(get_settings),
+):
+    provider_name = provider.lower()
+    if provider_name not in AUTH0_SUPPORTED_PROVIDERS:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Unsupported OAuth provider: {provider}",
+        )
+    verifier = _auth0_verifier(settings)
+    if not verifier.flow_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Auth0 SSO is not configured on this deployment",
+        )
+    target_redirect = _validated_console_redirect(redirect_to, settings)
+    state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(24)
+    code_verifier, code_challenge = pkce_pair()
+    auth_url = verifier.get_authorization_url(
+        provider_name, nonce=nonce, state=state, code_challenge=code_challenge
+    )
+    flow_cookie = encode_flow_cookie(
+        {
+            "state": state,
+            "nonce": nonce,
+            "code_verifier": code_verifier,
+            "provider": provider_name,
+            "redirect_to": target_redirect,
+        },
+        jwt_secret=settings.jwt_secret,
+    )
+    response = RedirectResponse(auth_url, status_code=status.HTTP_303_SEE_OTHER)
+    response.headers.append(
+        "Set-Cookie",
+        flow_cookie_header(
+            flow_cookie,
+            max_age=FLOW_TTL_SECONDS,
+            secure=urlsplit(settings.auth0_callback_url).scheme == "https",
+        ),
+    )
+    return response
+
+
+@app.get("/auth/auth0/callback")
+async def auth0_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    pool: asyncpg.Pool = Depends(get_pool),
+    settings: Settings = Depends(get_settings),
+):
+    verifier = _auth0_verifier(settings)
+    if not verifier.flow_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Auth0 SSO is not configured on this deployment",
+        )
+    try:
+        flow = decode_flow_cookie(
+            request.cookies.get(FLOW_COOKIE_NAME), jwt_secret=settings.jwt_secret
+        )
+    except Auth0Error as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+    # Re-validate the stored landing origin at completion time too: config
+    # may have changed (or the cookie may predate a CORS tightening).
+    target_redirect = _validated_console_redirect(
+        str(flow.get("redirect_to") or ""), settings
+    )
+    clear_flow = flow_cookie_header(
+        "",
+        max_age=0,
+        secure=urlsplit(settings.auth0_callback_url).scheme == "https",
+    )
+    separator = "&" if "?" in target_redirect else "?"
+    if error or not code or not state or not secrets.compare_digest(
+        state, str(flow.get("state") or "")
+    ):
+        # Generic failure marker only -- never reflect Auth0's
+        # error_description (or the code/state) into the console URL.
+        response = RedirectResponse(
+            f"{target_redirect}{separator}auth0_error=login_failed",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+        response.headers.append("Set-Cookie", clear_flow)
+        return response
+    try:
+        claims = await verifier.exchange_code(
+            code,
+            code_verifier=str(flow.get("code_verifier") or ""),
+            expected_nonce=str(flow.get("nonce") or ""),
+        )
+        user_id = await _login_from_auth0_claims(pool, claims)
+    except Auth0Error:
+        response = RedirectResponse(
+            f"{target_redirect}{separator}auth0_error=login_failed",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+        response.headers.append("Set-Cookie", clear_flow)
+        return response
+    token = create_access_token(user_id=user_id, settings=settings)
+    response = RedirectResponse(
+        f"{target_redirect}{separator}auth0=complete",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+    # Same HttpOnly session cookie as password login; the console confirms
+    # it via GET /me before entering the dashboard. No token in the URL.
+    response.headers.append(
+        "Set-Cookie",
+        session_cookie_header(token, max_age=settings.jwt_expiry_minutes * 60),
+    )
+    response.headers.append("Set-Cookie", clear_flow)
+    return response
+
+
+@app.post("/auth/auth0/session", response_model=TokenResponse)
+async def auth0_session(
+    body: Auth0AuthRequest,
+    response: Response,
+    pool: asyncpg.Pool = Depends(get_pool),
+    settings: Settings = Depends(get_settings),
+) -> TokenResponse:
+    """Exchange an Auth0 ID/access token (obtained outside the server
+    callback flow) for a local session -- mirrors Shield/Cortex
+    ``/auth/auth0/session`` and this service's ``/auth/supabase``."""
+    verifier = _auth0_verifier(settings)
+    if not verifier.configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Auth0 SSO is not configured on this deployment",
+        )
+    presented = (body.id_token or body.access_token or "").strip()
+    if not presented:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="id_token or access_token is required",
+        )
+    try:
+        claims = verifier.verify_token(presented)
+    except Auth0Error as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)
+        ) from exc
+    user_id = await _login_from_auth0_claims(pool, claims)
+    token = create_access_token(user_id=user_id, settings=settings)
+    response.headers.append(
+        "Set-Cookie",
+        session_cookie_header(token, max_age=settings.jwt_expiry_minutes * 60),
+    )
+    return TokenResponse(access_token=token)
+
+
+@app.get("/auth/auth0/logout")
+async def auth0_logout(
+    return_to: str | None = None,
+    settings: Settings = Depends(get_settings),
+):
+    """Clear the local session cookie and hand off to Auth0 hosted logout.
+    ``return_to`` must be an allowed console origin here AND in the Auth0
+    application's Allowed Logout URLs. (Local JWT revocation stays with
+    POST /auth/logout, which needs the presented token.)"""
+    verifier = _auth0_verifier(settings)
+    if not verifier.configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Auth0 SSO is not configured on this deployment",
+        )
+    target = _validated_console_redirect(return_to, settings)
+    response = RedirectResponse(
+        verifier.get_logout_url(target), status_code=status.HTTP_303_SEE_OTHER
+    )
+    response.headers.append("Set-Cookie", session_cookie_header("", max_age=0))
+    return response
 
 
 @app.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
