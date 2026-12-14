@@ -30,7 +30,47 @@ class _FakeSMTP:
         type(self).sent.append(message)
 
 
+async def test_contact_sends_via_resend_when_key_present(client: httpx.AsyncClient, monkeypatch) -> None:
+    """Free-plan Render has no SMTP egress; Resend HTTPS is the primary path."""
+    import io
+    import json as _json
+    import urllib.request as _urlreq
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_test_key")
+    monkeypatch.setenv("CONTACT_INBOX", "inbox@example.com")
+    captured = {}
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+    _real_urlopen = _urlreq.urlopen
+
+    def fake_urlopen(req, timeout=None):
+        if not str(getattr(req, "full_url", "")).startswith("https://api.resend.com"):
+            return _real_urlopen(req, timeout=timeout)
+        captured["url"] = req.full_url
+        captured["auth"] = req.headers.get("Authorization")
+        captured["body"] = _json.loads(req.data.decode())
+        return _Resp(b'{"id":"test-id"}')
+
+    monkeypatch.setattr("app.email_delivery.urllib.request.urlopen", fake_urlopen)
+    resp = await client.post("/contact", json={
+        "name": "Jane Visitor", "email": "jane@example.com",
+        "organization": "Acme", "message": "Interested in the Integrity Protocol.",
+    })
+    assert resp.status_code == 200
+    assert captured["url"] == "https://api.resend.com/emails"
+    assert captured["auth"] == "Bearer re_test_key"
+    assert captured["body"]["to"] == ["inbox@example.com"]
+    assert captured["body"]["reply_to"] == "jane@example.com"
+
+
 async def test_contact_sends_via_shared_gmail(client: httpx.AsyncClient, monkeypatch) -> None:
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
     monkeypatch.setenv("GMAIL_SMTP_USERNAME", "shared@gmail.example")
     monkeypatch.setenv("GMAIL_SMTP_PASSWORD", "app-password")
     monkeypatch.setenv("GMAIL_SMTP_FROM", "shared@gmail.example")
