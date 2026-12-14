@@ -22,6 +22,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { USERAPI_URL } from './config';
 import { useSettings } from './context/SettingsContext';
 import { BlockMath } from 'react-katex';
 import 'katex/dist/katex.min.css';
@@ -143,15 +144,27 @@ export default function LandingPage() {
   const [contactUseCase, setContactUseCase] = useState('Record only — signed evidence and anchoring (L0)');
   const [contactMessage, setContactMessage] = useState('');
   const [contactSubmitted, setContactSubmitted] = useState(false);
+  const [contactError, setContactError] = useState('');
 
-  const handleContactSubmit = (e: React.FormEvent) => {
+  const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setContactSubmitted(true);
-    const subject = encodeURIComponent(`Integrity Protocol Inquiry from ${contactName || 'Partner'}`);
-    const body = encodeURIComponent(
-      `Name: ${contactName}\nOrganization: ${contactOrg}\nWork Email: ${contactEmail}\nScope: ${contactUseCase}\n\nMessage:\n${contactMessage}`
-    );
-    window.location.href = `mailto:jacob@xibalbasolutions.com?subject=${subject}&body=${body}`;
+    setContactError('');
+    try {
+      const res = await fetch(`${USERAPI_URL.replace(/\/+$/, '')}/contact`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: contactName,
+          email: contactEmail,
+          organization: contactOrg,
+          message: `Scope: ${contactUseCase}\n\n${contactMessage}`,
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setContactSubmitted(true);
+    } catch {
+      setContactError('Could not send your message right now. Please email jacob@xibalbasolutions.com directly.');
+    }
   };
 
   const fadeInUp = {
@@ -1021,6 +1034,11 @@ export default function LandingPage() {
                 </div>
               ) : (
                 <form onSubmit={handleContactSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                  {contactError && (
+                    <div role="alert" style={{ padding: '0.75rem 1rem', background: 'rgba(255, 80, 80, 0.08)', border: '1px solid rgba(255, 80, 80, 0.3)', color: 'var(--danger, #ff6b6b)', fontSize: '0.85rem' }}>
+                      {contactError}
+                    </div>
+                  )}
                   <div className="landing-form-row" style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap' }}>
                     <div style={{ flex: 1, minWidth: '180px' }}>
                       <label htmlFor="contact-name" style={{ display: 'block', marginBottom: '0.4rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Full Name *</label>

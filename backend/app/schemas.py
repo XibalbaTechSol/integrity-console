@@ -32,6 +32,14 @@ class OAuthProvidersResponse(BaseModel):
     auth0_configured: bool = False
 
 
+class ContactRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    email: EmailStr
+    organization: str = Field(default="", max_length=160)
+    message: str = Field(..., min_length=1, max_length=5000)
+    website: str = ""  # honeypot
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"

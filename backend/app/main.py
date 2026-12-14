@@ -12,6 +12,7 @@ stores only a DID pointer, never a cache of full agent state.
 from __future__ import annotations
 
 import asyncio
+import os
 import secrets
 from urllib.parse import urlencode, urlsplit
 from uuid import UUID
@@ -35,10 +36,12 @@ from xibalba_auth0 import SUPPORTED_PROVIDERS as AUTH0_SUPPORTED_PROVIDERS
 from xibalba_auth0 import Auth0Error, Auth0Verifier
 from app.config import Settings, settings as default_settings
 from app.deps import get_current_token, get_current_user_id, get_pool, get_settings
+from app.email_delivery import EmailDeliveryError, send_email
 from app.schemas import (
     AddAgentRequest,
     ApiKeyCreateResponse,
     Auth0AuthRequest,
+    ContactRequest,
     ApiKeyResponse,
     DemoRunResponse,
     DemoRunUpdateRequest,
@@ -128,6 +131,29 @@ async def _shutdown() -> None:
 @app.get("/health")
 async def health() -> dict:
     return {"status": "online", "service": "integrity-userapi"}
+
+
+@app.post("/contact")
+async def contact(body: ContactRequest) -> dict:
+    """Landing contact form: relay to the shared inbox via Gmail SMTP
+    (the one shared GMAIL_SMTP_* credential every Render service uses)."""
+    if body.website:
+        return {"ok": True, "message": "Your inquiry has been received."}
+    inbox = os.environ.get("CONTACT_INBOX", "jacob@xibalbasolutions.com").strip()
+    try:
+        await asyncio.to_thread(
+            send_email,
+            inbox,
+            f"Integrity Console contact inquiry from {body.name}",
+            f"Name: {body.name}\nEmail: {body.email}\nOrganization: {body.organization or '-'}\n\n{body.message}\n",
+            reply_to=str(body.email),
+        )
+    except EmailDeliveryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="contact delivery is unavailable",
+        ) from exc
+    return {"ok": True, "message": "Your inquiry has been received."}
 
 
 # --- Auth -------------------------------------------------------------------
