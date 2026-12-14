@@ -9,7 +9,10 @@ WORKDIR /app
 
 # uv gives us reproducible, lockfile-pinned installs -- matches the rest of
 # the monorepo's Python packages (integrity-sdk, integrity-cli, bcc_middleware).
-RUN pip install --no-cache-dir uv
+# git is required: uv must clone the git-pinned xibalba-auth0 dependency.
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir uv
 
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
