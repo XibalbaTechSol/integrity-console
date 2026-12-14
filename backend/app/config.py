@@ -184,6 +184,38 @@ class Settings(BaseSettings):
     supabase_url: str = "https://ftspunijfgcbkuybobhf.supabase.co"
     supabase_jwt_audience: str = "authenticated"
 
+    # --- Auth0 Universal Login (app/auth0_auth.py) ---
+    # Unified human identity with xibalba-shield / super-cortex: same tenant,
+    # Google (google-oauth2) + GitHub connections. Auth0 sits ALONGSIDE the
+    # password/Google-direct/Supabase paths above; agent identity stays
+    # did:integrity. Only the tenant domain has a default -- with no
+    # AUTH0_CLIENT_ID / AUTH0_CALLBACK_URL the Auth0 routes fail closed
+    # (503), never broker through a hardcoded application. The callback URL
+    # is this service's own /auth/auth0/callback and must be registered in
+    # the Auth0 application's Allowed Callback URLs. AUTH0_AUDIENCE is
+    # optional (only when an Auth0 API audience is configured).
+    auth0_domain: str = "dev-xibalba-solutions.us.auth0.com"
+    auth0_client_id: str = ""
+    auth0_client_secret: str = ""
+    auth0_callback_url: str = ""
+    auth0_audience: str = ""
+
+    @field_validator("auth0_domain")
+    @classmethod
+    def _validate_auth0_domain(cls, value: str) -> str:
+        domain = value.strip().removeprefix("https://").removeprefix("http://").rstrip("/")
+        if domain and any(c in domain for c in "/@:?# "):
+            raise ValueError("AUTH0_DOMAIN must be a bare hostname")
+        return domain
+
+    @field_validator("auth0_callback_url")
+    @classmethod
+    def _validate_auth0_callback_url(cls, value: str) -> str:
+        # Auth0 redirects the browser (with the authorization code) here:
+        # https outside loopback, no embedded credentials.
+        _require_tls_url("AUTH0_CALLBACK_URL", value.strip())
+        return value.strip()
+
     # --- CORS ---
     # 4173 is the local Vite preview port and 5173 is `npm run dev`'s default;
     # 5174 is the isolated validation port; 5190 covers an

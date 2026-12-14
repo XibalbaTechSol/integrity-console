@@ -14,6 +14,28 @@ const AuthPage: React.FC = () => {
   const { connectWallet } = useDashboard();
 
   useEffect(() => {
+    // Auth0 callback completion: userapi set the HttpOnly session cookie
+    // server-side and redirected back here. Confirm the cookie actually
+    // authenticates (GET /me) before entering the dashboard -- if the
+    // deployment's cookie SameSite config blocks it cross-site, say so
+    // instead of silently landing on a signed-out dashboard.
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('auth0') === 'complete' || params.get('auth0_error')) {
+      const failed = !!params.get('auth0_error');
+      window.history.replaceState(null, '', window.location.pathname);
+      if (failed) {
+        setError('Auth0 sign-in did not complete. Try again, or use email and password.');
+        return;
+      }
+      setLoading(true);
+      userapi.meIfSignedIn()
+        .then((user) => {
+          if (user) navigate('/dashboard');
+          else setError('Auth0 sign-in completed but the session cookie was not accepted. Check the deployment cookie configuration, or use email and password.');
+        })
+        .finally(() => setLoading(false));
+      return;
+    }
     // Check if URL has access_token in hash (from shared Supabase Google/GitHub OAuth redirect)
     if (window.location.hash) {
       const rawHash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
@@ -60,8 +82,10 @@ const AuthPage: React.FC = () => {
 
   const handleOAuth = (provider: 'google' | 'github') => {
     setError(null);
-    const redirectUri = encodeURIComponent(window.location.origin + '/auth');
-    window.location.href = `https://ftspunijfgcbkuybobhf.supabase.co/auth/v1/authorize?provider=${provider}&redirect_to=${redirectUri}`;
+    // Unified identity: Google/GitHub go through Auth0 Universal Login
+    // (same tenant as Shield/Cortex), brokered by userapi. The Supabase
+    // hash-token path above remains for legacy redirects.
+    window.location.href = userapi.auth0AuthorizeUrl(provider);
   };
 
   const handleGoogleAuth = () => {

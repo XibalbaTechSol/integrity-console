@@ -198,6 +198,24 @@ export const userapi = {
         setToken(token.access_token);
         return token;
     },
+    // Auth0 Universal Login is backend-mediated (authorization-code + PKCE):
+    // the browser navigates to userapi, which redirects to Auth0 with the
+    // google-oauth2/github connection pinned, then Auth0 returns to the
+    // userapi callback, which sets the HttpOnly session cookie and sends
+    // the browser back to /auth?auth0=complete. No Auth0 client id/secret
+    // or token ever reaches this bundle.
+    auth0AuthorizeUrl: (provider: 'google' | 'github' | 'auth0'): string => {
+        const redirectTo = encodeURIComponent(`${window.location.origin}/auth`);
+        return `${USERAPI_URL.replace(/\/+$/, '')}/auth/auth0/${provider}/authorize?redirect_to=${redirectTo}`;
+    },
+    loginWithAuth0: async (params: { id_token?: string; access_token?: string }) => {
+        const token = await request<TokenResponse>('/auth/auth0/session', {
+            method: 'POST',
+            body: JSON.stringify(params),
+        });
+        setToken(token.access_token);
+        return token;
+    },
     loginWithSupabase: async (accessToken: string) => {
         const token = await request<TokenResponse>('/auth/supabase', {
             method: 'POST',
