@@ -201,6 +201,7 @@ async def test_google_auth_with_valid_id_token_creates_user_and_wallet(
     client: httpx.AsyncClient, db_pool, monkeypatch
 ) -> None:
     from app.config import settings
+    import respx
 
     monkeypatch.setattr(settings, "google_client_id", "test-google-client-id")
     fake_userinfo = {
@@ -210,18 +211,15 @@ async def test_google_auth_with_valid_id_token_creates_user_and_wallet(
         "aud": "test-google-client-id",
     }
 
-    async def fake_get(self, url, **kwargs):
-        if "tokeninfo" in str(url):
-            return httpx.Response(200, json=fake_userinfo, request=httpx.Request("GET", str(url)))
-        return httpx.Response(404, request=httpx.Request("GET", str(url)))
+    with respx.mock:
+        respx.post("https://oauth2.googleapis.com/tokeninfo").mock(return_value=httpx.Response(200, json=fake_userinfo))
 
-    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
-
-    resp = await client.post("/auth/google", json={"id_token": "valid.dummy.jwt"})
+        resp = await client.post("/auth/google", json={"id_token": "valid.dummy.jwt"})
     assert resp.status_code == 200
     data = resp.json()
     assert data["token_type"] == "bearer"
     assert data["access_token"]
+
 
     # Verify user was created in DB
     user_row = await db_pool.fetchrow(
@@ -256,12 +254,12 @@ async def test_google_auth_links_existing_email_user(
         "aud": "test-google-client-id",
     }
 
-    async def fake_get(self, url, **kwargs):
+    async def fake_post(self, url, **kwargs):
         if "tokeninfo" in str(url):
-            return httpx.Response(200, json=fake_userinfo, request=httpx.Request("GET", str(url)))
-        return httpx.Response(404, request=httpx.Request("GET", str(url)))
+            return httpx.Response(200, json=fake_userinfo, request=httpx.Request("POST", str(url)))
+        return httpx.Response(404, request=httpx.Request("POST", str(url)))
 
-    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
 
     resp = await client.post("/auth/google", json={"id_token": "valid.token"})
     assert resp.status_code == 200
