@@ -1,13 +1,7 @@
 """
-Password hashing (argon2) and JWT issuance/verification, plus developer API
-key generation/hashing.
-
-Password hashing: `passlib[argon2]`, NOT `passlib[bcrypt]`. passlib 1.7.4's
-bcrypt backend probes `bcrypt.__about__.__version__`, which was removed in
-bcrypt>=4.1, so `passlib[bcrypt]` on a current bcrypt breaks at hash time.
-argon2 (via passlib's CryptContext, backed by argon2-cffi) is the modern
-default anyway and has no such conflict, so it's the deliberate choice here,
-not `passlib[bcrypt]`.
+JWT issuance/verification and developer API key generation/hashing.
+Human identity is Auth0-only (see app/main.py); this module mints the local
+session JWT an Auth0-verified login is exchanged for.
 
 API keys: not JWTs. A developer API key is a random high-entropy token
 (`uak_<43 base64url chars>`), returned in full exactly once at creation
@@ -26,19 +20,15 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import jwt
-from passlib.context import CryptContext
-
 from app.config import Settings
-
-_pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
 
 API_KEY_PREFIX = "uak_"
 
 # Mirrors xibalba-shield's shield/backend/api.py `_session_cookie` exactly (same
-# HttpOnly/SameSite=Strict/Secure reasoning) so the three products' auth cookies share one
-# security posture. The cookie carries the same JWT `/auth/login` and `/auth/register`
-# already mint -- no second token type, no session table -- so `deps.py`'s existing
-# jti-based revocation covers cookie sessions for free.
+# HttpOnly/SameSite=Strict/Secure reasoning) so the products' auth cookies share one
+# security posture. The cookie carries the same JWT the Auth0 callback mints -- no
+# second token type, no session table -- so `deps.py`'s existing jti-based
+# revocation covers cookie sessions for free.
 SESSION_COOKIE_NAME = "userapi_session"
 # `Secure` is omitted only for plain-HTTP local dev. Any real deployment terminates TLS in
 # front of this service, where `Secure` must be set or the browser silently drops the cookie.
@@ -65,16 +55,6 @@ def session_cookie_header(token: str, *, max_age: int) -> str:
         if _COOKIE_SAMESITE.lower() == "none":
             parts.append("Partitioned")
     return "; ".join(parts)
-
-
-def hash_password(password: str) -> str:
-    return _pwd_context.hash(password)
-
-
-def verify_password(password: str, hashed: str | None) -> bool:
-    if not hashed:
-        return False
-    return _pwd_context.verify(password, hashed)
 
 
 def create_access_token(*, user_id: str, settings: Settings) -> str:

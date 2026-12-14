@@ -23,21 +23,18 @@ from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import db, oracle_client, oracle_routes
-from app.auth0_auth import (
+from app.auth0_flow import (
     FLOW_COOKIE_NAME,
     FLOW_TTL_SECONDS,
-    SUPPORTED_PROVIDERS as AUTH0_SUPPORTED_PROVIDERS,
-    Auth0Error,
-    Auth0Verifier,
     decode_flow_cookie,
     encode_flow_cookie,
     flow_cookie_header,
     pkce_pair,
 )
+from xibalba_auth0 import SUPPORTED_PROVIDERS as AUTH0_SUPPORTED_PROVIDERS
+from xibalba_auth0 import Auth0Error, Auth0Verifier
 from app.config import Settings, settings as default_settings
 from app.deps import get_current_token, get_current_user_id, get_pool, get_settings
-from app.login_limiter import LoginRateLimiter
-from app.supabase_auth import SupabaseAuthVerifier
 from app.schemas import (
     AddAgentRequest,
     ApiKeyCreateResponse,
@@ -45,8 +42,6 @@ from app.schemas import (
     ApiKeyResponse,
     DemoRunResponse,
     DemoRunUpdateRequest,
-    GoogleAuthRequest,
-    LoginRequest,
     OAuthProvidersResponse,
     OwnedAgentResponse,
     PolicyActivationRequest,
@@ -54,8 +49,6 @@ from app.schemas import (
     PolicyPackResponse,
     PolicyRevisionCreateRequest,
     PolicyRevisionResponse,
-    RegisterRequest,
-    SupabaseAuthRequest,
     TokenResponse,
     TransferRequest,
     TransferResponse,
@@ -66,9 +59,7 @@ from app.security import (
     DecodedToken,
     create_access_token,
     generate_api_key,
-    hash_password,
     session_cookie_header,
-    verify_password,
 )
 
 app = FastAPI(title="integrity-userapi", version="0.1.0")
@@ -115,14 +106,6 @@ async def _security_headers(request: Request, call_next):
         )
     return response
 
-# Process-local state, same accepted single-process tradeoff as
-# bcc_middleware's AgentCircuitBreaker (see app/login_limiter.py docstring).
-login_rate_limiter = LoginRateLimiter(
-    failure_threshold=default_settings.login_failure_threshold,
-    lockout_duration_seconds=default_settings.login_lockout_duration_seconds,
-)
-
-
 @app.on_event("startup")
 async def _startup() -> None:
     # Skipped when a test harness has already attached a pool to app.state
@@ -150,228 +133,11 @@ async def health() -> dict:
 # --- Auth -------------------------------------------------------------------
 
 
-@app.post(
-    "/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED
-)
-async def register(
-    body: RegisterRequest,
-    response: Response,
-    pool: asyncpg.Pool = Depends(get_pool),
-    settings: Settings = Depends(get_settings),
-) -> TokenResponse:
-    existing = await pool.fetchrow("SELECT id FROM users WHERE email = $1", body.email)
-    if existing is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="email already registered"
-        )
-
-    hashed = hash_password(body.password)
-    row = await pool.fetchrow(
-        "INSERT INTO users (email, hashed_password) VALUES ($1, $2) RETURNING id",
-        body.email,
-        hashed,
-    )
-    token = create_access_token(user_id=str(row["id"]), settings=settings)
-    # Same JWT as the response body, also set as an HttpOnly cookie -- see
-    # app/security.py's session_cookie_header. The dashboard (and any other browser
-    # client) authenticates via the cookie going forward; the body's access_token
-    # remains for non-browser clients (CLI, API-key-style bearer use).
-    response.headers.append("Set-Cookie", session_cookie_header(token, max_age=settings.jwt_expiry_minutes * 60))
-    return TokenResponse(access_token=token)
-
-
-@app.post("/auth/login", response_model=TokenResponse)
-async def login(
-    body: LoginRequest,
-    response: Response,
-    pool: asyncpg.Pool = Depends(get_pool),
-    settings: Settings = Depends(get_settings),
-) -> TokenResponse:
-    if login_rate_limiter.is_locked_out(body.email):
-        remaining = int(login_rate_limiter.lockout_remaining_seconds(body.email))
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"too many failed login attempts, try again in {remaining}s",
-            headers={"Retry-After": str(remaining)},
-        )
-
-    row = await pool.fetchrow(
-        "SELECT id, hashed_password FROM users WHERE email = $1", body.email
-    )
-    if row is None or not verify_password(body.password, row["hashed_password"]):
-        login_rate_limiter.record_failure(body.email)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid email or password"
-        )
-
-    login_rate_limiter.record_success(body.email)
-    token = create_access_token(user_id=str(row["id"]), settings=settings)
-    response.headers.append("Set-Cookie", session_cookie_header(token, max_age=settings.jwt_expiry_minutes * 60))
-    return TokenResponse(access_token=token)
-
-
-
-async def _verify_google_credential(body: GoogleAuthRequest, settings: Settings) -> tuple[str, str]:
-    """
-    Verifies a Google credential (either ID token or authorization code).
-    Returns (google_sub, email).
-    """
-    if body.id_token:
-        async with httpx.AsyncClient(timeout=10.0, verify=True, follow_redirects=False) as client:
-            # POST form body, never a query string: URLs are written to
-            # proxy/access logs, which would persist the ID token.
-            resp = await client.post(
-                "https://oauth2.googleapis.com/tokeninfo",
-                data={"id_token": body.id_token},
-            )
-            if resp.status_code != 200:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Invalid Google ID token",
-                )
-            data = resp.json()
-
-        aud = data.get("aud")
-        allowed_auds = {cid.strip() for cid in settings.google_client_id.split(",") if cid.strip()}
-        if allowed_auds and aud not in allowed_auds:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Google ID token audience mismatch",
-            )
-
-        sub = data.get("sub")
-        email = data.get("email")
-        email_verified = data.get("email_verified")
-        if not sub or not email:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Google token missing user identity",
-            )
-        if email_verified not in (True, "true", "True", 1):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Google email not verified",
-            )
-        return str(sub), str(email).strip().lower()
-
-    elif body.code:
-        if not settings.google_client_secret:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Google client secret not configured on server",
-            )
-        token_data: dict[str, str] = {
-            "client_id": settings.google_client_id,
-            "client_secret": settings.google_client_secret,
-            "code": body.code,
-            "grant_type": "authorization_code",
-            "redirect_uri": body.redirect_uri or "postmessage",
-        }
-        if body.code_verifier:
-            token_data["code_verifier"] = body.code_verifier
-
-        async with httpx.AsyncClient(timeout=15.0, verify=True, follow_redirects=False) as client:
-            resp = await client.post("https://oauth2.googleapis.com/token", data=token_data)
-            if resp.status_code != 200:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Google token exchange failed",
-                )
-            tokens = resp.json()
-            access_token = tokens.get("access_token")
-            if not access_token:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="No access token returned from Google",
-                )
-            user_resp = await client.get(
-                "https://openidconnect.googleapis.com/v1/userinfo",
-                headers={"Authorization": f"Bearer {access_token}"},
-            )
-            if user_resp.status_code != 200:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Failed to retrieve Google user profile",
-                )
-            user_data = user_resp.json()
-
-        sub = user_data.get("sub")
-        email = user_data.get("email")
-        email_verified = user_data.get("email_verified")
-        if not sub or not email:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Google profile missing user identity",
-            )
-        if email_verified not in (True, "true", "True", 1):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Google email not verified",
-            )
-        return str(sub), str(email).strip().lower()
-
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Either id_token or code must be provided",
-        )
-
-
-@app.post("/auth/google", response_model=TokenResponse)
-async def google_auth(
-    body: GoogleAuthRequest,
-    response: Response,
-    pool: asyncpg.Pool = Depends(get_pool),
-    settings: Settings = Depends(get_settings),
-) -> TokenResponse:
-    google_sub, email = await _verify_google_credential(body, settings)
-
-    # 1. Match by existing google_id
-    row = await pool.fetchrow(
-        "SELECT id, email FROM users WHERE google_id = $1", google_sub
-    )
-
-    if row is None:
-        # 2. Match by email (link existing registered account)
-        row = await pool.fetchrow(
-            "SELECT id, email, google_id FROM users WHERE email = $1", email
-        )
-        if row is not None:
-            await pool.execute(
-                "UPDATE users SET google_id = $1 WHERE id = $2", google_sub, row["id"]
-            )
-        else:
-            # 3. Create new user without password
-            row = await pool.fetchrow(
-                "INSERT INTO users (email, google_id) VALUES ($1, $2) RETURNING id",
-                email,
-                google_sub,
-            )
-            # Auto-provision app custodial wallet with dev faucet
-            app_wallet_address = "0x" + secrets.token_hex(20)
-            await pool.execute(
-                """
-                INSERT INTO user_wallets (user_id, app_wallet_address, itk_balance_wei)
-                VALUES ($1, $2, $3)
-                ON CONFLICT (user_id) DO NOTHING
-                """,
-                row["id"],
-                app_wallet_address,
-                _DEV_FAUCET_WEI,
-            )
-
-    token = create_access_token(user_id=str(row["id"]), settings=settings)
-    response.headers.append("Set-Cookie", session_cookie_header(token, max_age=settings.jwt_expiry_minutes * 60))
-    return TokenResponse(access_token=token)
-
-
 @app.get("/auth/oauth/providers", response_model=OAuthProvidersResponse)
 async def oauth_providers(settings: Settings = Depends(get_settings)) -> OAuthProvidersResponse:
-    # Auth0 is the preferred broker when configured (unified identity with
-    # Shield/Cortex); Supabase social remains the fallback and its routes
-    # stay live either way.
-    verifier = _auth0_verifier(settings)
-    if verifier.flow_configured:
+    # Auth0 is the only identity broker (shared xibalba-auth0 implementation,
+    # same tenant/credentials as Shield and Cortex).
+    if _auth0_flow_configured(settings):
         return OAuthProvidersResponse(
             providers=[
                 {"id": "google", "name": "Google", "broker": "auth0"},
@@ -379,117 +145,21 @@ async def oauth_providers(settings: Settings = Depends(get_settings)) -> OAuthPr
             ],
             auth0_configured=True,
         )
-    providers = []
-    if settings.supabase_url:
-        providers.extend([
-            {"id": "google", "name": "Google", "broker": "supabase"},
-            {"id": "github", "name": "GitHub", "broker": "supabase"},
-        ])
-    return OAuthProvidersResponse(providers=providers, auth0_configured=False)
-
-
-@app.get("/auth/oauth/{provider}/authorize")
-async def oauth_authorize(
-    provider: str,
-    redirect_to: str | None = None,
-    settings: Settings = Depends(get_settings),
-):
-    provider_name = provider.lower()
-    if provider_name not in {"google", "github"}:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Unsupported OAuth provider: {provider}",
-        )
-    target_redirect = redirect_to or "https://integrity-console-test.onrender.com/auth"
-    # Open-redirect guard: the post-OAuth landing must be on an origin this
-    # deployment already trusts for credentialed CORS (the console), and
-    # Supabase must be https (enforced in config; re-checked here so a
-    # mutated settings object cannot downgrade it).
-    redirect_parts = urlsplit(target_redirect)
-    redirect_origin = f"{redirect_parts.scheme}://{redirect_parts.netloc}"
-    if redirect_origin not in settings.cors_origins or redirect_parts.username:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="redirect_to origin is not an allowed console origin",
-        )
-    if urlsplit(settings.supabase_url).scheme != "https" and "localhost" not in settings.supabase_url:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Supabase URL must use https")
-    query = urlencode({"provider": provider_name, "redirect_to": target_redirect})
-    auth_url = f"{settings.supabase_url.rstrip('/')}/auth/v1/authorize?{query}"
-    return RedirectResponse(auth_url, status_code=status.HTTP_303_SEE_OTHER)
-
-
-@app.post("/auth/supabase", response_model=TokenResponse)
-async def supabase_auth(
-    body: SupabaseAuthRequest,
-    response: Response,
-    pool: asyncpg.Pool = Depends(get_pool),
-    settings: Settings = Depends(get_settings),
-) -> TokenResponse:
-    try:
-        verifier = SupabaseAuthVerifier(settings.supabase_url, audience=settings.supabase_jwt_audience)
-        claims = verifier.verify(body.access_token)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Supabase access token is invalid: {exc}",
-        ) from exc
-
-    email = claims.get("email")
-    if not email:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Supabase token does not contain an email claim",
-        )
-    normalized_email = str(email).strip().lower()
-
-    # 1. Match by email
-    row = await pool.fetchrow(
-        "SELECT id, email FROM users WHERE email = $1", normalized_email
-    )
-
-    if row is None:
-        # 2. Create new user without password
-        row = await pool.fetchrow(
-            "INSERT INTO users (email) VALUES ($1) RETURNING id",
-            normalized_email,
-        )
-        # Auto-provision app custodial wallet with dev faucet
-        app_wallet_address = "0x" + secrets.token_hex(20)
-        await pool.execute(
-            """
-            INSERT INTO user_wallets (user_id, app_wallet_address, itk_balance_wei)
-            VALUES ($1, $2, $3)
-            ON CONFLICT (user_id) DO NOTHING
-            """,
-            row["id"],
-            app_wallet_address,
-            _DEV_FAUCET_WEI,
-        )
-
-    token = create_access_token(user_id=str(row["id"]), settings=settings)
-    response.headers.append("Set-Cookie", session_cookie_header(token, max_age=settings.jwt_expiry_minutes * 60))
-    return TokenResponse(access_token=token)
-
-
-# --- Auth0 Universal Login ---------------------------------------------------
-#
-# Unified human identity with xibalba-shield / super-cortex (same tenant,
-# Google + GitHub connections), alongside -- not replacing -- the password,
-# Google-direct, and Supabase paths above. Authorization-code + PKCE with a
-# server callback (the super-cortex pattern); a verified Auth0 identity is
-# exchanged for the same local JWT/session cookie as every other login.
-# Unconfigured deployments fail closed with 503.
+    return OAuthProvidersResponse(providers=[], auth0_configured=False)
 
 
 def _auth0_verifier(settings: Settings) -> Auth0Verifier:
+    # Shared implementation (xibalba_auth0): AUTH0_CLIENT_SECRET is read from
+    # the environment by the package at exchange time.
     return Auth0Verifier(
         settings.auth0_domain,
         client_id=settings.auth0_client_id,
-        client_secret=settings.auth0_client_secret,
-        callback_url=settings.auth0_callback_url,
         audience=settings.auth0_audience,
     )
+
+
+def _auth0_flow_configured(settings: Settings) -> bool:
+    return bool(_auth0_verifier(settings).configured and settings.auth0_callback_url)
 
 
 def _validated_console_redirect(
@@ -572,7 +242,7 @@ async def auth0_authorize(
             detail=f"Unsupported OAuth provider: {provider}",
         )
     verifier = _auth0_verifier(settings)
-    if not verifier.flow_configured:
+    if not _auth0_flow_configured(settings):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Auth0 SSO is not configured on this deployment",
@@ -582,7 +252,11 @@ async def auth0_authorize(
     nonce = secrets.token_urlsafe(24)
     code_verifier, code_challenge = pkce_pair()
     auth_url = verifier.get_authorization_url(
-        provider_name, nonce=nonce, state=state, code_challenge=code_challenge
+        provider_name,
+        redirect_to=settings.auth0_callback_url,
+        nonce=nonce,
+        state=state,
+        code_challenge=code_challenge,
     )
     flow_cookie = encode_flow_cookie(
         {
@@ -616,7 +290,7 @@ async def auth0_callback(
     settings: Settings = Depends(get_settings),
 ):
     verifier = _auth0_verifier(settings)
-    if not verifier.flow_configured:
+    if not _auth0_flow_configured(settings):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Auth0 SSO is not configured on this deployment",
@@ -652,8 +326,10 @@ async def auth0_callback(
         response.headers.append("Set-Cookie", clear_flow)
         return response
     try:
-        claims = await verifier.exchange_code(
+        claims = await asyncio.to_thread(
+            verifier.exchange_code,
             code,
+            redirect_uri=settings.auth0_callback_url,
             code_verifier=str(flow.get("code_verifier") or ""),
             expected_nonce=str(flow.get("nonce") or ""),
         )
@@ -688,8 +364,7 @@ async def auth0_session(
     settings: Settings = Depends(get_settings),
 ) -> TokenResponse:
     """Exchange an Auth0 ID/access token (obtained outside the server
-    callback flow) for a local session -- mirrors Shield/Cortex
-    ``/auth/auth0/session`` and this service's ``/auth/supabase``."""
+    callback flow) for a local session."""
     verifier = _auth0_verifier(settings)
     if not verifier.configured:
         raise HTTPException(

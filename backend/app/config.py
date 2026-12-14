@@ -103,7 +103,6 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _validate_secure_transfer_urls(self) -> "Settings":
         _require_tls_url("ORACLE_URL", self.oracle_url, allow_insecure=self.allow_insecure_oracle_url)
-        _require_tls_url("SUPABASE_URL", self.supabase_url)
         parts = urlsplit(self.database_url)
         host = parts.hostname or ""
         if parts.scheme not in ("postgresql", "postgres") or not host:
@@ -137,15 +136,6 @@ class Settings(BaseSettings):
     # assumption, not something re-derived from a live source in this repo).
     default_api_key_trust_ceiling: int = 300
 
-    # --- Login rate-limiting (app/login_limiter.py) ---
-    # Same defaults as bcc_middleware's circuit_breaker for agent misbehavior
-    # (violation_threshold=3, lockout=900s) are deliberately NOT reused here --
-    # a login form has a much higher legitimate-typo rate than a signed agent
-    # commitment, so a stricter/shorter threshold would lock out real users
-    # over routine mistakes.
-    login_failure_threshold: int = 5
-    login_lockout_duration_seconds: int = 300
-
     # --- Admin authorization (app/deps.py:get_admin_user_id) ---
     # There is no RBAC/roles table yet, so the strongest available admin gate
     # is an explicit deployment-configured allowlist: a request to an admin
@@ -176,27 +166,17 @@ class Settings(BaseSettings):
     # --- App ---
     app_name: str = "integrity-userapi"
 
-    # --- Google OAuth / GIS ---
-    google_client_id: str = ""
-    google_client_secret: str = ""
-
-    # --- Supabase Auth integration ---
-    supabase_url: str = "https://ftspunijfgcbkuybobhf.supabase.co"
-    supabase_jwt_audience: str = "authenticated"
-
-    # --- Auth0 Universal Login (app/auth0_auth.py) ---
-    # Unified human identity with xibalba-shield / super-cortex: same tenant,
-    # Google (google-oauth2) + GitHub connections. Auth0 sits ALONGSIDE the
-    # password/Google-direct/Supabase paths above; agent identity stays
-    # did:integrity. Only the tenant domain has a default -- with no
-    # AUTH0_CLIENT_ID / AUTH0_CALLBACK_URL the Auth0 routes fail closed
-    # (503), never broker through a hardcoded application. The callback URL
-    # is this service's own /auth/auth0/callback and must be registered in
-    # the Auth0 application's Allowed Callback URLs. AUTH0_AUDIENCE is
-    # optional (only when an Auth0 API audience is configured).
+    # --- Auth0 Universal Login (shared xibalba-auth0 package) ---
+    # The ONLY identity broker: same tenant + shared application credentials
+    # as xibalba-shield / super-cortex, Google (google-oauth2) + GitHub
+    # connections; agent identity stays did:integrity. Defaults are the
+    # shared tenant/application (public identifiers); AUTH0_CLIENT_SECRET is
+    # read from the environment by the package at exchange time. The
+    # callback URL is this service's own /auth/auth0/callback and must be
+    # registered in the Auth0 application's Allowed Callback URLs; without
+    # it the Auth0 flow routes fail closed (503). AUTH0_AUDIENCE is optional.
     auth0_domain: str = "dev-xibalba-solutions.us.auth0.com"
-    auth0_client_id: str = ""
-    auth0_client_secret: str = ""
+    auth0_client_id: str = "PK3wrtR5kJT9sAXfcQRYaJvsH0KfQw9r"
     auth0_callback_url: str = ""
     auth0_audience: str = ""
 

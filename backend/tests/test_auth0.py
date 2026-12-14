@@ -1,4 +1,4 @@
-"""Auth0 Universal Login: authorize/callback/session alongside existing auth.
+"""Auth0 Universal Login: authorize/callback/session (the only auth).
 
 Auth0 itself is mocked at the verifier boundary (exchange_code / JWKS);
 token verification is exercised for real with a locally generated RS256
@@ -16,13 +16,8 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from app.auth0_auth import (
-    Auth0Error,
-    Auth0Verifier,
-    decode_flow_cookie,
-    encode_flow_cookie,
-    pkce_pair,
-)
+from app.auth0_flow import decode_flow_cookie, encode_flow_cookie, pkce_pair
+from xibalba_auth0 import Auth0Error, Auth0Verifier
 from app.config import settings
 
 DOMAIN = "dev-xibalba-solutions.us.auth0.com"
@@ -34,15 +29,12 @@ CALLBACK = "http://localhost:8090/auth/auth0/callback"
 def auth0_configured(monkeypatch):
     monkeypatch.setattr(settings, "auth0_domain", DOMAIN)
     monkeypatch.setattr(settings, "auth0_client_id", CLIENT_ID)
-    monkeypatch.setattr(settings, "auth0_client_secret", "test-secret")
     monkeypatch.setattr(settings, "auth0_callback_url", CALLBACK)
     monkeypatch.setattr(settings, "auth0_audience", "")
 
 
 def _verifier(**kwargs) -> Auth0Verifier:
-    return Auth0Verifier(
-        DOMAIN, client_id=CLIENT_ID, callback_url=CALLBACK, **kwargs
-    )
+    return Auth0Verifier(DOMAIN, client_id=CLIENT_ID, **kwargs)
 
 
 # --- Unit: authorization URL / connections -----------------------------------
@@ -55,7 +47,7 @@ def _verifier(**kwargs) -> Auth0Verifier:
 def test_authorization_url_pins_connection_and_pkce(provider, connection):
     _, challenge = pkce_pair()
     url = _verifier().get_authorization_url(
-        provider, nonce="n-1", state="s-1", code_challenge=challenge
+        provider, redirect_to=CALLBACK, nonce="n-1", state="s-1", code_challenge=challenge
     )
     parts = urllib.parse.urlsplit(url)
     params = dict(urllib.parse.parse_qsl(parts.query))
@@ -74,12 +66,11 @@ def test_authorization_url_pins_connection_and_pkce(provider, connection):
 
 
 def test_unconfigured_verifier_fails_closed():
-    verifier = Auth0Verifier(DOMAIN)  # no client id / callback
+    verifier = Auth0Verifier(DOMAIN, client_id="")  # no client id
     assert verifier.configured is False
-    assert verifier.flow_configured is False
     with pytest.raises(Auth0Error):
         verifier.get_authorization_url(
-            "google", nonce="n", state="s", code_challenge="c"
+            "google", redirect_to=CALLBACK, nonce="n", state="s", code_challenge="c"
         )
     with pytest.raises(Auth0Error):
         verifier.verify_token("a.b.c")
@@ -219,8 +210,9 @@ async def _authorize(client: httpx.AsyncClient) -> tuple[str, dict[str, str]]:
 async def test_callback_creates_user_sets_session_and_redirects(
     client: httpx.AsyncClient, db_pool, auth0_configured, monkeypatch
 ) -> None:
-    async def fake_exchange(self, code, *, code_verifier, expected_nonce=""):
+    def fake_exchange(self, code, *, redirect_uri, code_verifier, expected_nonce=""):
         assert code == "auth-code-1"
+        assert redirect_uri == CALLBACK
         assert code_verifier and expected_nonce
         return {
             "sub": "google-oauth2|777",
@@ -254,7 +246,7 @@ async def test_callback_creates_user_sets_session_and_redirects(
 async def test_callback_state_mismatch_never_exchanges(
     client: httpx.AsyncClient, auth0_configured, monkeypatch
 ) -> None:
-    async def fake_exchange(self, code, **kwargs):  # pragma: no cover
+    def fake_exchange(self, code, **kwargs):  # pragma: no cover
         raise AssertionError("exchange must not run on state mismatch")
 
     monkeypatch.setattr(Auth0Verifier, "exchange_code", fake_exchange)
@@ -273,10 +265,7 @@ async def test_session_links_existing_email_and_rejects_unverified(
     client: httpx.AsyncClient, db_pool, auth0_configured, monkeypatch
 ) -> None:
     email = "link-auth0@example.com"
-    resp = await client.post(
-        "/auth/register", json={"email": email, "password": "correct horse battery"}
-    )
-    assert resp.status_code == 201
+    await db_pool.execute("INSERT INTO users (email) VALUES ($1)", email)
 
     claims_by_token = {
         "good-token": {

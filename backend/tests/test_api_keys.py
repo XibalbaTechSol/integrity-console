@@ -11,15 +11,15 @@ import hashlib
 
 import httpx
 
+from _auth_support import issue_test_token
+
 from app.security import hash_api_key
 
 EMAIL = "keys@example.com"
-PASSWORD = "correct-horse-battery-staple"
 
 
 async def _auth_headers(client: httpx.AsyncClient) -> dict[str, str]:
-    resp = await client.post("/auth/register", json={"email": EMAIL, "password": PASSWORD})
-    token = resp.json()["access_token"]
+    token = await issue_test_token(EMAIL)
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -66,8 +66,7 @@ async def test_list_api_keys_scoped_to_owner(client: httpx.AsyncClient) -> None:
     headers_a = await _auth_headers(client)
     await client.post("/api-keys", headers=headers_a)
 
-    resp_b = await client.post("/auth/register", json={"email": "other@example.com", "password": PASSWORD})
-    headers_b = {"Authorization": f"Bearer {resp_b.json()['access_token']}"}
+    headers_b = {"Authorization": f"Bearer {await issue_test_token("other@example.com")}"}
 
     listed_b = await client.get("/api-keys", headers=headers_b)
     assert listed_b.json() == []
@@ -109,8 +108,7 @@ async def test_cannot_revoke_another_users_key(client: httpx.AsyncClient) -> Non
     created = await client.post("/api-keys", headers=headers_a)
     key_id = created.json()["id"]
 
-    resp_b = await client.post("/auth/register", json={"email": "other2@example.com", "password": PASSWORD})
-    headers_b = {"Authorization": f"Bearer {resp_b.json()['access_token']}"}
+    headers_b = {"Authorization": f"Bearer {await issue_test_token("other2@example.com")}"}
 
     resp = await client.delete(f"/api-keys/{key_id}", headers=headers_b)
     assert resp.status_code == 404
@@ -180,8 +178,7 @@ async def test_api_key_resolves_to_its_own_owner_not_another_users(client: httpx
     created = await client.post("/api-keys", headers=headers_a)
     raw_key = created.json()["raw_key"]
 
-    resp_b = await client.post("/auth/register", json={"email": "keyowner2@example.com", "password": PASSWORD})
-    headers_b = {"Authorization": f"Bearer {resp_b.json()['access_token']}"}
+    headers_b = {"Authorization": f"Bearer {await issue_test_token("keyowner2@example.com")}"}
 
     # Authenticating with A's api key must list A's keys, never B's -- even
     # though this request is made "as" whichever user the key resolves to.

@@ -13,16 +13,16 @@ import json
 
 import httpx
 
+from _auth_support import issue_test_token
+
 DID = "did:integrity:" + "ab" * 32
 
 
 async def _auth_headers(client: httpx.AsyncClient) -> dict[str, str]:
     # Bridge routes are default-deny authenticated (app/oracle_routes.py);
     # these proxy tests exercise them as a logged-in user.
-    resp = await client.post(
-        "/auth/register", json={"email": "proxy@example.com", "password": "correct horse battery staple"}
-    )
-    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    token = await issue_test_token("proxy@example.com")
+    return {"Authorization": f"Bearer {token}"}
 ONCHAIN = {"actor": "0x" + "1" * 40, "domain": "general.integrity", "retired": False}
 
 
