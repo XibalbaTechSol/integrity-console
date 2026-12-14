@@ -52,8 +52,11 @@ def session_cookie_header(token: str, *, max_age: int) -> str:
     ]
     if not _INSECURE_COOKIES or _COOKIE_SAMESITE.lower() == "none":
         parts.append("Secure")
-        if _COOKIE_SAMESITE.lower() == "none":
-            parts.append("Partitioned")
+        # NOTE: deliberately no `Partitioned` (CHIPS): the Auth0 callback sets
+        # this cookie during a top-level navigation to THIS service, so a
+        # partitioned cookie is scoped to this site and Chrome withholds it
+        # on the subsequent cross-site credentialed fetch from the console
+        # origin (verified live 2026-12-14: sign-in completed, /me 401).
     return "; ".join(parts)
 
 
