@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import httpx
 
+from _auth_support import issue_test_token
+
 EMAIL = "demo@example.com"
-PASSWORD = "correct-horse-battery-staple"
 
 
 async def _auth_headers(client: httpx.AsyncClient) -> dict[str, str]:
-    resp = await client.post("/auth/register", json={"email": EMAIL, "password": PASSWORD})
-    token = resp.json()["access_token"]
+    token = await issue_test_token(EMAIL)
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -54,8 +54,7 @@ async def test_demo_runs_scoped_to_owner(client: httpx.AsyncClient) -> None:
     headers_a = await _auth_headers(client)
     await client.post("/demo/run", headers=headers_a)
 
-    resp_b = await client.post("/auth/register", json={"email": "other@example.com", "password": PASSWORD})
-    headers_b = {"Authorization": f"Bearer {resp_b.json()['access_token']}"}
+    headers_b = {"Authorization": f"Bearer {await issue_test_token("other@example.com")}"}
 
     listed_b = await client.get("/demo/runs", headers=headers_b)
     assert listed_b.json() == []
@@ -135,8 +134,7 @@ async def test_patch_demo_run_cannot_update_another_users_run(client: httpx.Asyn
     created = await client.post("/demo/run", headers=headers_a)
     run_id = created.json()["id"]
 
-    resp_b = await client.post("/auth/register", json={"email": "otherdemo@example.com", "password": PASSWORD})
-    headers_b = {"Authorization": f"Bearer {resp_b.json()['access_token']}"}
+    headers_b = {"Authorization": f"Bearer {await issue_test_token("otherdemo@example.com")}"}
 
     resp = await client.patch(f"/demo/runs/{run_id}", json={"status": "running"}, headers=headers_b)
     assert resp.status_code == 404

@@ -13,8 +13,8 @@ dependencies = [
     "pydantic[email]>=2.9.0",
     "pydantic-settings>=2.6.0",
     "asyncpg>=0.29.0",
-    "passlib[argon2]>=1.7.4",
     "pyjwt>=2.9.0",
+    "xibalba-auth0",
     "cryptography>=42.0.0",
     "httpx>=0.27.0",
     "python-dotenv>=1.0.1",
@@ -33,3 +33,8 @@ packages = ["app"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+
+[tool.uv.sources]
+# The one shared Auth0 implementation for every Xibalba UI. Pinned by rev;
+# bump deliberately (see XibalbaTechSol/xibalba-auth0).
+xibalba-auth0 = { git = "https://github.com/XibalbaTechSol/xibalba-auth0", rev = "754a47c0905d6d4f91da6ebc4d6e51d2b414cab0" }

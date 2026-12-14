@@ -17,7 +17,8 @@ import pytest
 
 from app.config import settings
 
-PASSWORD = "correct horse battery staple"
+from _auth_support import issue_test_token
+
 DID = "did:integrity:" + "cd" * 32
 
 # Every bridge route family, sampled across Oracle / Shield / Cortex.
@@ -50,9 +51,8 @@ UNAUTHENTICATED_GETS = [
 
 
 async def _register(client: httpx.AsyncClient, email: str) -> dict[str, str]:
-    resp = await client.post("/auth/register", json={"email": email, "password": PASSWORD})
-    assert resp.status_code in (200, 201), resp.text
-    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    token = await issue_test_token(email)
+    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.mark.parametrize("path", UNAUTHENTICATED_GETS)

@@ -13,14 +13,14 @@ import json
 
 import httpx
 
+from _auth_support import issue_test_token
+
 EMAIL = "agents@example.com"
-PASSWORD = "correct-horse-battery-staple"
 AGENT_DID = "did:integrity:deadbeef"
 
 
 async def _auth_headers(client: httpx.AsyncClient) -> dict[str, str]:
-    resp = await client.post("/auth/register", json={"email": EMAIL, "password": PASSWORD})
-    token = resp.json()["access_token"]
+    token = await issue_test_token(EMAIL)
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -112,8 +112,7 @@ async def test_agents_scoped_to_owner(client: httpx.AsyncClient, fake_oracle) ->
     headers_a = await _auth_headers(client)
     await client.post("/me/agents", json={"agent_did": AGENT_DID}, headers=headers_a)
 
-    resp_b = await client.post("/auth/register", json={"email": "other@example.com", "password": PASSWORD})
-    headers_b = {"Authorization": f"Bearer {resp_b.json()['access_token']}"}
+    headers_b = {"Authorization": f"Bearer {await issue_test_token("other@example.com")}"}
 
     listed_b = await client.get("/me/agents", headers=headers_b)
     assert listed_b.json() == []

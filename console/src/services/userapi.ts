@@ -174,30 +174,6 @@ async function request<T>(path: string, options: RequestInit = {}, authed = fals
 }
 
 export const userapi = {
-    register: async (email: string, password: string) => {
-        const token = await request<TokenResponse>('/auth/register', {
-            method: 'POST',
-            body: JSON.stringify({ email, password }),
-        });
-        setToken(token.access_token);
-        return token;
-    },
-    login: async (email: string, password: string) => {
-        const token = await request<TokenResponse>('/auth/login', {
-            method: 'POST',
-            body: JSON.stringify({ email, password }),
-        });
-        setToken(token.access_token);
-        return token;
-    },
-    loginWithGoogle: async (params: { id_token?: string; code?: string; redirect_uri?: string; code_verifier?: string }) => {
-        const token = await request<TokenResponse>('/auth/google', {
-            method: 'POST',
-            body: JSON.stringify(params),
-        });
-        setToken(token.access_token);
-        return token;
-    },
     // Auth0 Universal Login is backend-mediated (authorization-code + PKCE):
     // the browser navigates to userapi, which redirects to Auth0 with the
     // google-oauth2/github connection pinned, then Auth0 returns to the
@@ -212,14 +188,6 @@ export const userapi = {
         const token = await request<TokenResponse>('/auth/auth0/session', {
             method: 'POST',
             body: JSON.stringify(params),
-        });
-        setToken(token.access_token);
-        return token;
-    },
-    loginWithSupabase: async (accessToken: string) => {
-        const token = await request<TokenResponse>('/auth/supabase', {
-            method: 'POST',
-            body: JSON.stringify({ access_token: accessToken }),
         });
         setToken(token.access_token);
         return token;
