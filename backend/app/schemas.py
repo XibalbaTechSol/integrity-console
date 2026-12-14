@@ -12,27 +12,6 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 # --- Auth ---------------------------------------------------------------
 
 
-class RegisterRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(..., min_length=8, max_length=256)
-
-
-class LoginRequest(BaseModel):
-    email: EmailStr
-    password: str
-
-
-class GoogleAuthRequest(BaseModel):
-    id_token: str | None = None
-    code: str | None = None
-    redirect_uri: str | None = None
-    code_verifier: str | None = None
-
-
-class SupabaseAuthRequest(BaseModel):
-    access_token: str
-
-
 class Auth0AuthRequest(BaseModel):
     """POST /auth/auth0/session body: an Auth0 ID token (preferred) or
     access token obtained outside the server callback flow."""
@@ -44,9 +23,8 @@ class Auth0AuthRequest(BaseModel):
 class OAuthProvider(BaseModel):
     id: str
     name: str
-    # Which broker serves this provider on this deployment
-    # ("auth0" | "supabase"); additive, older clients ignore it.
-    broker: str = "supabase"
+    # Auth0 is the only identity broker.
+    broker: str = "auth0"
 
 
 class OAuthProvidersResponse(BaseModel):

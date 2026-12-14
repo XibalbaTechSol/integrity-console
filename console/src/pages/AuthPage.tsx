@@ -1,13 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Key } from 'lucide-react';
-import { userapi, UserApiError } from '../services/userapi';
+import { Key } from 'lucide-react';
+import { userapi } from '../services/userapi';
 import { useDashboard } from '../context/DashboardContext';
 
 const AuthPage: React.FC = () => {
-  const [isLogin, setIsLogin] = useState(true);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -24,56 +21,19 @@ const AuthPage: React.FC = () => {
       const failed = !!params.get('auth0_error');
       window.history.replaceState(null, '', window.location.pathname);
       if (failed) {
-        setError('Auth0 sign-in did not complete. Try again, or use email and password.');
+        setError('Auth0 sign-in did not complete. Please try again.');
         return;
       }
       setLoading(true);
       userapi.meIfSignedIn()
         .then((user) => {
           if (user) navigate('/dashboard');
-          else setError('Auth0 sign-in completed but the session cookie was not accepted. Check the deployment cookie configuration, or use email and password.');
+          else setError('Auth0 sign-in completed but the session cookie was not accepted. Check the deployment cookie configuration.');
         })
         .finally(() => setLoading(false));
       return;
     }
-    // Check if URL has access_token in hash (from shared Supabase Google/GitHub OAuth redirect)
-    if (window.location.hash) {
-      const rawHash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
-      const hashParams = new URLSearchParams(rawHash);
-      const accessToken = hashParams.get('access_token');
-      if (accessToken) {
-        setLoading(true);
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
-        userapi.loginWithSupabase(accessToken)
-          .then(() => navigate('/dashboard'))
-          .catch((err: any) => setError(err?.message || 'Failed to authenticate with OAuth 2.0'))
-          .finally(() => setLoading(false));
-        return;
-      }
-    }
   }, [navigate]);
-
-  const handleAuth = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-    try {
-      if (isLogin) await userapi.login(email, password);
-      else await userapi.register(email, password);
-      navigate('/dashboard');
-    } catch (err) {
-      if (err instanceof UserApiError) {
-        if (err.status === 401) setError('Invalid email or password. If this is a new account, choose Create Account first.');
-        else if (err.status === 429) setError('Too many sign-in attempts. Wait briefly and try again.');
-        else if (err.status >= 500) setError('The account service returned an internal error. Try again shortly.');
-        else setError(err.message);
-      } else {
-        setError('Authentication service is unreachable. Check that UserAPI is running on port 8090.');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleWalletAuth = async () => {
     const connected = await connectWallet();
@@ -82,14 +42,18 @@ const AuthPage: React.FC = () => {
 
   const handleOAuth = (provider: 'google' | 'github') => {
     setError(null);
-    // Unified identity: Google/GitHub go through Auth0 Universal Login
-    // (same tenant as Shield/Cortex), brokered by userapi. The Supabase
-    // hash-token path above remains for legacy redirects.
+    // Unified identity: every provider goes through Auth0 Universal Login
+    // (same tenant/credentials as Shield/Cortex/pca-os), brokered by userapi.
     window.location.href = userapi.auth0AuthorizeUrl(provider);
   };
 
   const handleGoogleAuth = () => {
     handleOAuth('google');
+  };
+
+  const handleEmailAuth = () => {
+    setError(null);
+    window.location.href = userapi.auth0AuthorizeUrl('auth0');
   };
 
   return (
@@ -108,9 +72,9 @@ const AuthPage: React.FC = () => {
       {/* Right side: Auth Form */}
       <div className="auth-form-panel" style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', padding: '4rem' }}>
         <div style={{ width: '100%', maxWidth: '400px' }}>
-          <h2 style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>{isLogin ? 'Welcome Back' : 'Create Account'}</h2>
+          <h2 style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>Welcome Back</h2>
           <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem' }}>
-            {isLogin ? 'Enter your credentials to access the platform.' : 'Register to get started with Integrity Protocol.'}
+            Sign in with Auth0 to access the platform.
           </p>
 
           {/* Social Auth Providers */}
@@ -202,27 +166,22 @@ const AuthPage: React.FC = () => {
             <div style={{ flex: 1, height: '1px', background: 'var(--border-color)' }}></div>
           </div>
 
-          <form onSubmit={handleAuth} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-            <div>
-              <label htmlFor="auth-email" style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Email</label>
-              <input id="auth-email" type="email" required value={email} onChange={e => setEmail(e.target.value)} style={{ width: '100%', padding: '0.75rem', borderRadius: 0, border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text-primary)' }} placeholder="john@example.com" />
-            </div>
-            <div>
-              <label htmlFor="auth-password" style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Password</label>
-              <input id="auth-password" type="password" required value={password} onChange={e => setPassword(e.target.value)} style={{ width: '100%', padding: '0.75rem', borderRadius: 0, border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text-primary)' }} placeholder="••••••••" />
-            </div>
-            {error && <div style={{ color: 'var(--danger, var(--danger))', fontSize: '0.85rem' }}>{error}</div>}
-            <button type="submit" disabled={loading} className="primary-button" style={{ width: '100%', padding: '1rem', marginTop: '0.5rem', display: 'flex', justifyContent: 'center', gap: '0.5rem' }}>
-              {loading ? 'Working…' : isLogin ? 'Sign In' : 'Sign Up'} <ArrowRight size={18} />
-            </button>
-          </form>
+          <button
+            type="button"
+            onClick={handleEmailAuth}
+            disabled={loading}
+            className="primary-button"
+            style={{ width: '100%', padding: '1rem', display: 'flex', justifyContent: 'center', gap: '0.5rem' }}
+          >
+            Continue with Email
+          </button>
 
-          <div style={{ textAlign: 'center', marginTop: '2rem', color: 'var(--text-secondary)' }}>
-            {isLogin ? "Don't have an account? " : "Already have an account? "}
-            <button onClick={() => { setIsLogin(!isLogin); setError(null); }} style={{ background: 'none', border: 'none', color: 'var(--text-primary)', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}>
-              {isLogin ? 'Sign Up' : 'Sign In'}
-            </button>
-          </div>
+          {error && <div style={{ color: 'var(--danger, var(--danger))', fontSize: '0.85rem', marginTop: '1rem' }}>{error}</div>}
+        </div>
+      </div>
+    </div>
+  );
+};
         </div>
       </div>
     </div>
@@ -230,3 +189,4 @@ const AuthPage: React.FC = () => {
 };
 
 export default AuthPage;
+  }, [navigate]);
