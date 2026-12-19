@@ -331,8 +331,8 @@ export function generateSampleAnchors(count = 8): AnchoredBehaviorRecord[] {
     const time = new Date(baseTimestamp + i * 1800000).toISOString();
     records.push({
       id: `anchor-${epoch}`,
-      agentId: 'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a',
-      agentHandle: 'xibalba.agy',
+      agentId: 'did:integrity:agent:g6r7tjfcwabqa4wgt6w5gdgxtu',
+      agentHandle: 'agy',
       epoch,
       merkleRoot: '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
       leafCount: 32 + (i * 7) % 60,
@@ -365,8 +365,8 @@ export function generateSampleBccIntents(count = 10): BccIntentAuditLog[] {
     intents.push({
       id: `intent-${1000 + i}`,
       timestamp: new Date(now - i * 60000).toISOString(),
-      agentId: 'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a',
-      agentHandle: 'xibalba.agy',
+      agentId: 'did:integrity:agent:g6r7tjfcwabqa4wgt6w5gdgxtu',
+      agentHandle: 'agy',
       intentType: act.type,
       action: act.action,
       intendedStateHash: '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
