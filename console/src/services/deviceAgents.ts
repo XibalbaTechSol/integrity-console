@@ -65,136 +65,35 @@ export interface ProtocolDoctorCheck {
   lastChecked: string;
 }
 
-export const KNOWN_DEVICE_AGENTS: DeviceAgentStatus[] = [
-  {
-    id: 'did:integrity:agent:55bw323gvoq7upjob4adw4ts7u',
-    name: 'Xibalba Sovereign',
-    handle: 'xibalba.hermes',
-    harness: 'custom',
-    runtime: 'Hermes (default profile)',
-    status: 'enforcing',
-    lastSeen: new Date().toISOString(),
-    ed25519Fingerprint: 'did:integrity:agent:55bw323gvoq7upjob4adw4ts7u',
-    verificationTier: 1,
-    ethAddress: '0x49E684C888cdBF3611AB16407a34a88A588b247c',
-    currentAis: 99.5,
-    anchoredRootsCount: 120,
-    intentsEvaluated: 5100,
-    localPath: '~/.integrity/agents/xibalba',
-  },
-  {
-    id: 'did:integrity:agent:g6r7tjfcwabqa4wgt6w5gdgxtu',
-    name: 'Antigravity Orchestrator (agy)',
-    handle: 'agy',
-    harness: 'antigravity',
-    runtime: 'Local Linux Host (xibalba)',
-    status: 'enforcing',
-    lastSeen: new Date().toISOString(),
-    ed25519Fingerprint: 'did:integrity:agent:g6r7tjfcwabqa4wgt6w5gdgxtu',
-    verificationTier: 1,
-    ethAddress: '0x3a2eB29dA70Fac3222ACD703beBdC6241854EEeD',
-    currentAis: 95.1,
-    anchoredRootsCount: 45,
-    intentsEvaluated: 1300,
-    localPath: '~/.integrity/agents/agy',
-  },
-  {
-    id: 'did:integrity:agent:6cwn63l7hnuc23hrtmy4xirgzi',
-    name: 'Quant (xibalba-quant)',
-    handle: 'quant',
-    harness: 'custom',
-    runtime: 'Local Linux Host (xibalba)',
-    status: 'active',
-    lastSeen: new Date().toISOString(),
-    ed25519Fingerprint: 'did:integrity:agent:6cwn63l7hnuc23hrtmy4xirgzi',
-    verificationTier: 1,
-    ethAddress: '0x9f3500f14e3180D69DE3944354Cab934bdb4c06d',
-    currentAis: 91.2,
-    anchoredRootsCount: 30,
-    intentsEvaluated: 760,
-    localPath: '~/.integrity/agents/xibalba-quant',
-  },
-  {
-    id: 'did:integrity:agent:jjszoehypxtdwcye536ybwyzhy',
-    name: 'Nurse Rachel',
-    handle: 'nurse.rachel',
-    harness: 'custom',
-    runtime: 'Local Workstation Loopback',
-    status: 'active',
-    lastSeen: new Date().toISOString(),
-    ed25519Fingerprint: 'did:integrity:agent:jjszoehypxtdwcye536ybwyzhy',
-    verificationTier: 1,
-    ethAddress: '0xa36b464Bc67FBC22dbD4E2B1B355c838374a9026',
-    currentAis: 93.4,
-    anchoredRootsCount: 55,
-    intentsEvaluated: 1500,
-    localPath: '~/.integrity/agents/nurse-rachel',
-  },
-  {
-    id: 'did:integrity:0cc1d4f6ad910b6e971973e1a955c7864318610a941f66d2a196ed05be34a1d0',
-    name: 'shield.local (frozen v2)',
-    handle: 'shield.local.v2',
-    harness: 'daemon',
-    runtime: 'Edge JEV Daemon',
-    status: 'enforcing',
-    lastSeen: new Date().toISOString(),
-    ed25519Fingerprint: 'did:integrity:0cc1d4f6ad910b6e971973e1a955c7864318610a941f66d2a196ed05be34a1d0',
-    verificationTier: 1,
-    ethAddress: '0x370907E4780c65eEab4470440e217Cd2Ab95458A0',
-    currentAis: 99.0,
-    anchoredRootsCount: 110,
-    intentsEvaluated: 4520,
-    localPath: '/etc/xibalba/shield.key',
-  },
-  {
-    id: 'did:integrity:10e895be5304073bd72390738820e7054247a2b92ea9be20634459580014c2a6',
-    name: 'shield.cloud (frozen v2)',
-    handle: 'shield.cloud.v2',
-    harness: 'custom',
-    runtime: 'Cloud Console',
-    status: 'enforcing',
-    lastSeen: new Date().toISOString(),
-    ed25519Fingerprint: 'did:integrity:10e895be5304073bd72390738820e7054247a2b92ea9be20634459580014c2a6',
-    verificationTier: 1,
-    ethAddress: '0xB5831537150cCF80A21B069F8E10a7AB072AA0D4',
-    currentAis: 98.7,
-    anchoredRootsCount: 105,
-    intentsEvaluated: 4400,
-    localPath: 'https://xibalba-shield.onrender.com',
-  },
-  {
-    id: 'did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75',
-    name: 'Claude Code',
-    handle: 'xibalba.claude',
-    harness: 'claude_code',
-    runtime: 'Local Workstation Loopback',
-    status: 'active',
-    lastSeen: new Date().toISOString(),
-    ed25519Fingerprint: 'did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75',
-    verificationTier: 1,
-    ethAddress: '0xa9A33E67057f6C61Bc502B4A390D582FA4C7D6Ba',
-    currentAis: 92.4,
-    anchoredRootsCount: 38,
-    intentsEvaluated: 890,
-    localPath: '~/.claude/.integrity/did/claude/private_key.pem',
-  },
-  {
-    id: 'did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5',
-    name: 'Codex',
-    handle: 'xibalba.codex',
-    harness: 'codex',
-    runtime: 'Local Sandbox Process',
-    status: 'idle',
-    lastSeen: new Date(Date.now() - 3600000).toISOString(),
-    ed25519Fingerprint: 'did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5',
-    verificationTier: 1,
-    ethAddress: '0x564620E5359109ba43991387744b2c935Cc00639',
-    currentAis: 89.1,
-    anchoredRootsCount: 26,
-    intentsEvaluated: 512,
-    localPath: '~/.codex/integrity/key.pem',
+/**
+ * Loads the device agent roster from the live Oracle (/v1/agents).
+ * No hardcoded/mock agent data is used.
+ */
+export async function fetchDeviceAgents(): Promise<DeviceAgentStatus[]> {
+  try {
+    const res = await fetch('https://integrity-oracle.onrender.com/v1/agents');
+    if (!res.ok) return [];
+    const list = await res.json();
+    if (!Array.isArray(list)) return [];
+    return list.map(a => ({
+      id: a.id,
+      name: a.handle || a.name || a.id,
+      handle: a.handle || '',
+      harness: 'custom',
+      runtime: 'Remote (Oracle)',
+      status: 'active',
+      lastSeen: new Date().toISOString(),
+      ed25519Fingerprint: a.id,
+      verificationTier: a.verification_tier ?? 1,
+      currentAis: undefined,
+      anchoredRootsCount: 0,
+      intentsEvaluated: 0,
+      localPath: undefined,
+    }));
+  } catch {
+    return [];
   }
-];
+}
 
 export async function runProtocolDoctor(): Promise<ProtocolDoctorCheck[]> {
   const checks: ProtocolDoctorCheck[] = [];

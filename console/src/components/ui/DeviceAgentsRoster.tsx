@@ -15,7 +15,7 @@ import {
   Activity,
   Wifi
 } from 'lucide-react';
-import { KNOWN_DEVICE_AGENTS, DeviceAgentStatus } from '../../services/deviceAgents';
+import { fetchDeviceAgents, DeviceAgentStatus } from '../../services/deviceAgents';
 import { shieldTelemetry, ShieldResourcesSnapshot, ShieldDaemonProbe } from '../../services/shieldTelemetry';
 
 interface DeviceAgentsRosterProps {
@@ -27,7 +27,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
   onStakeAgent,
   onViewAnchors
 }) => {
-  const [agents, setAgents] = useState<DeviceAgentStatus[]>(KNOWN_DEVICE_AGENTS);
+  const [agents, setAgents] = useState<DeviceAgentStatus[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [filterHarness, setFilterHarness] = useState<string>('all');
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -50,6 +50,14 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetchDeviceAgents().then(list => {
+      if (!cancelled) setAgents(list);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
   const handleCopy = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
@@ -61,11 +69,9 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
     shieldTelemetry.probe().then(probe => setDaemonProbe(probe));
     shieldTelemetry.getResources().then(res => {
       if (res) setLiveResources(res);
-      setAgents([...KNOWN_DEVICE_AGENTS]);
-      setIsRefreshing(false);
+      fetchDeviceAgents().then(list => { setAgents(list); setIsRefreshing(false); });
     }).catch(() => {
-      setAgents([...KNOWN_DEVICE_AGENTS]);
-      setIsRefreshing(false);
+      fetchDeviceAgents().then(list => { setAgents(list); setIsRefreshing(false); });
     });
   };
 
