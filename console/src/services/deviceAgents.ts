@@ -1,26 +1,43 @@
 /**
- * Device Agent Roster & Telemetry Service
- * Discovers and monitors agents executing on local workstations/devices (Antigravity, Claude Code, Codex, local scripts)
- * and interfaces with the GCP Rust Oracle and BCC Middleware.
+ * Account Fleet Roster Service
+ * Loads this account's agents from Shield's fleet projection
+ * (GET /api/shield/agents?tenant_id=<SHIELD_TENANT_ID>): Shield device
+ * enrollment + ontology FleetMemberships for the tenant, enriched from the
+ * Oracle by DID server-side. The Oracle's global directory is never used as
+ * a roster, and no field is invented where the projection reports none.
  */
-import { ORACLE_URL, BCC_MIDDLEWARE_URL } from '../config';
+import { ORACLE_URL, BCC_MIDDLEWARE_URL, SHIELD_TENANT_ID } from '../config';
 import { BASE_SEPOLIA_CHAIN_ID } from '../constants';
+import { shieldBackend } from './shieldBackend';
+import type { ShieldFleetAgent } from '../types/shield';
 
 export interface DeviceAgentStatus {
   id: string; // DID
   name: string;
   handle: string;
+  /** Retained for harness-era callers; the projection reports deployment
+   * scope instead (see deploymentScope), so this is always 'custom'. */
   harness: 'antigravity' | 'claude_code' | 'codex' | 'daemon' | 'custom';
+  /** Placement as reported: enrolled device ids, snapshot hosts, or an
+   * explicit 'not reported' marker -- never a guessed runtime. */
   runtime: string;
   status: 'active' | 'idle' | 'enforcing' | 'quarantined';
-  lastSeen: string;
+  /** Latest real last-seen (enrolled device or fleet membership), if any. */
+  lastSeen?: string | null;
   ed25519Fingerprint: string;
-  verificationTier: number;
+  /** Unset when the projection's Oracle lookup does not report a tier. */
+  verificationTier?: number;
   ethAddress?: string;
   currentAis?: number;
-  anchoredRootsCount: number;
-  intentsEvaluated: number;
+  anchoredRootsCount?: number;
+  intentsEvaluated?: number;
   localPath?: string;
+  // Fleet-projection fields (no mock defaults):
+  registrationStatus: string;
+  membershipState?: string | null;
+  oracleRegistered: boolean;
+  deploymentScope: string;
+  sources: string[];
 }
 
 export interface AnchoredBehaviorRecord {
@@ -65,72 +82,52 @@ export interface ProtocolDoctorCheck {
   lastChecked: string;
 }
 
-export const KNOWN_DEVICE_AGENTS: DeviceAgentStatus[] = [
-  {
-    id: 'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a',
-    name: 'Antigravity Orchestrator (AGY)',
-    handle: 'xibalba.agy',
-    harness: 'antigravity',
-    runtime: 'Local Linux Host (xibalba)',
-    status: 'enforcing',
-    lastSeen: new Date().toISOString(),
-    ed25519Fingerprint: 'b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a',
-    verificationTier: 1,
-    ethAddress: '0x7530bd7Cb142C50d5cC742EdF02263f368e89E2f',
-    currentAis: 94.8,
-    anchoredRootsCount: 42,
-    intentsEvaluated: 1240,
-    localPath: '~/.integrity/did/profiles/b9d266955a00e041ee5c2cc5b136e6a8/agy/private_key.pem',
-  },
-  {
-    id: 'did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75',
-    name: 'Claude Code Engineering Specialist',
-    handle: 'xibalba.claude',
-    harness: 'claude_code',
-    runtime: 'Local Workstation Loopback',
-    status: 'active',
-    lastSeen: new Date().toISOString(),
-    ed25519Fingerprint: 'f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75',
-    verificationTier: 1,
-    ethAddress: '0x62526e8B67F04A5ea3F09Bd48C171A7e1dBA7373',
-    currentAis: 92.4,
-    anchoredRootsCount: 38,
-    intentsEvaluated: 890,
-    localPath: '~/.claude/.integrity/did/claude/private_key.pem',
-  },
-  {
-    id: 'did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5',
-    name: 'Codex Algorithmic Verification Harness',
-    handle: 'xibalba.codex',
-    harness: 'codex',
-    runtime: 'Local Sandbox Process',
-    status: 'idle',
-    lastSeen: new Date(Date.now() - 3600000).toISOString(),
-    ed25519Fingerprint: 'd73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5',
-    verificationTier: 1,
-    ethAddress: '0x388D0180725E0F757C6Ef01ef0474E718faA3776',
-    currentAis: 89.1,
-    anchoredRootsCount: 26,
-    intentsEvaluated: 512,
-    localPath: '~/.codex/integrity/key.pem',
-  },
-  {
-    id: 'did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861',
-    name: 'Xibalba Shield Workstation Sentinel',
-    handle: 'shield.local',
-    harness: 'daemon',
-    runtime: 'eBPF Kernel Enforcer (:8788)',
-    status: 'enforcing',
-    lastSeen: new Date().toISOString(),
-    ed25519Fingerprint: '68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861',
-    verificationTier: 1,
-    ethAddress: '0x7530bd7Cb142C50d5cC742EdF02263f368e89E2f',
-    currentAis: 99.2,
-    anchoredRootsCount: 110,
-    intentsEvaluated: 4520,
-    localPath: '/etc/xibalba/shield.key',
+/**
+ * Loads this account's fleet roster from Shield's fleet projection.
+ * Throws (rather than returning a fabricated empty-looking list) when no
+ * tenant is configured or the projection is unavailable, so the UI can
+ * show an unavailable state instead of a silent empty roster.
+ */
+export async function fetchDeviceAgents(): Promise<DeviceAgentStatus[]> {
+  if (!SHIELD_TENANT_ID) {
+    throw new Error('VITE_SHIELD_TENANT_ID is not configured; the account fleet cannot be resolved.');
   }
-];
+  const res = await shieldBackend.agents(SHIELD_TENANT_ID);
+  const list: ShieldFleetAgent[] = Array.isArray(res.agents) ? res.agents : [];
+  return list.map(a => {
+    const deviceIds = (a.devices || []).map(d => d.device_id).filter(Boolean);
+    const hostNames = (a.hosts || []).map(h => h.host_name || h.host).filter(Boolean);
+    const seen = [...(a.devices || []).map(d => d.last_seen_at).filter(Boolean) as string[]];
+    const registered = a.registration_status === 'registered' || a.membership_state === 'Registered';
+    return {
+      id: a.agent_id,
+      name: a.display_name || a.name || a.handle || a.agent_id,
+      handle: a.handle || '',
+      harness: 'custom' as const,
+      runtime: deviceIds.length
+        ? deviceIds.join(', ')
+        : hostNames.length
+          ? hostNames.join(', ')
+          : a.deployment_scope === 'SharedCloud'
+            ? 'Shared cloud (serves enrolled tenants)'
+            : 'No host reported in fleet projection',
+      status: registered ? ('active' as const) : ('idle' as const),
+      lastSeen: seen.length ? seen.sort()[seen.length - 1] : null,
+      ed25519Fingerprint: a.agent_id,
+      verificationTier: undefined,
+      ethAddress: a.controller || a.wallet_address || undefined,
+      currentAis: undefined,
+      anchoredRootsCount: undefined,
+      intentsEvaluated: undefined,
+      localPath: undefined,
+      registrationStatus: a.registration_status,
+      membershipState: a.membership_state,
+      oracleRegistered: Boolean(a.oracle_registered),
+      deploymentScope: a.deployment_scope,
+      sources: a.sources || [],
+    };
+  });
+}
 
 export async function runProtocolDoctor(): Promise<ProtocolDoctorCheck[]> {
   const checks: ProtocolDoctorCheck[] = [];
@@ -267,8 +264,8 @@ export function generateSampleAnchors(count = 8): AnchoredBehaviorRecord[] {
     const time = new Date(baseTimestamp + i * 1800000).toISOString();
     records.push({
       id: `anchor-${epoch}`,
-      agentId: 'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a',
-      agentHandle: 'xibalba.agy',
+      agentId: 'did:integrity:agent:g6r7tjfcwabqa4wgt6w5gdgxtu',
+      agentHandle: 'agy',
       epoch,
       merkleRoot: '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
       leafCount: 32 + (i * 7) % 60,
@@ -301,8 +298,8 @@ export function generateSampleBccIntents(count = 10): BccIntentAuditLog[] {
     intents.push({
       id: `intent-${1000 + i}`,
       timestamp: new Date(now - i * 60000).toISOString(),
-      agentId: 'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a',
-      agentHandle: 'xibalba.agy',
+      agentId: 'did:integrity:agent:g6r7tjfcwabqa4wgt6w5gdgxtu',
+      agentHandle: 'agy',
       intentType: act.type,
       action: act.action,
       intendedStateHash: '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),

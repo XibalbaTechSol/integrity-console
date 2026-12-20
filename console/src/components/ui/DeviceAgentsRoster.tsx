@@ -15,7 +15,7 @@ import {
   Activity,
   Wifi
 } from 'lucide-react';
-import { KNOWN_DEVICE_AGENTS, DeviceAgentStatus } from '../../services/deviceAgents';
+import { fetchDeviceAgents, DeviceAgentStatus } from '../../services/deviceAgents';
 import { shieldTelemetry, ShieldResourcesSnapshot, ShieldDaemonProbe } from '../../services/shieldTelemetry';
 
 interface DeviceAgentsRosterProps {
@@ -27,7 +27,8 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
   onStakeAgent,
   onViewAnchors
 }) => {
-  const [agents, setAgents] = useState<DeviceAgentStatus[]>(KNOWN_DEVICE_AGENTS);
+  const [agents, setAgents] = useState<DeviceAgentStatus[]>([]);
+  const [loadError, setLoadError] = useState<string>('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [filterHarness, setFilterHarness] = useState<string>('all');
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -50,6 +51,18 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetchDeviceAgents()
+      .then(list => {
+        if (!cancelled) { setAgents(list); setLoadError(''); }
+      })
+      .catch(err => {
+        if (!cancelled) setLoadError(String(err?.message || err));
+      });
+    return () => { cancelled = true; };
+  }, []);
+
   const handleCopy = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
@@ -61,17 +74,16 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
     shieldTelemetry.probe().then(probe => setDaemonProbe(probe));
     shieldTelemetry.getResources().then(res => {
       if (res) setLiveResources(res);
-      setAgents([...KNOWN_DEVICE_AGENTS]);
-      setIsRefreshing(false);
-    }).catch(() => {
-      setAgents([...KNOWN_DEVICE_AGENTS]);
-      setIsRefreshing(false);
-    });
+    }).catch(() => undefined);
+    fetchDeviceAgents()
+      .then(list => { setAgents(list); setLoadError(''); })
+      .catch(err => setLoadError(String(err?.message || err)))
+      .finally(() => setIsRefreshing(false));
   };
 
   const filteredAgents = agents.filter(a => {
     if (filterHarness === 'all') return true;
-    return a.harness === filterHarness;
+    return a.deploymentScope === filterHarness;
   });
 
   return (
@@ -85,14 +97,14 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
           <div>
             <div className="flex items-center space-x-2">
               <h2 className="text-base font-semibold text-white tracking-wide uppercase font-mono">
-                Local Device Agents Roster
+                Account Fleet Roster
               </h2>
               <span className="px-1.5 py-0.5 text-[10px] font-mono bg-[#1E293B] text-[#94A3B8] border border-[#334155]">
-                {filteredAgents.length} ACTIVE ENCLAVES
+                {filteredAgents.length} AGENTS
               </span>
             </div>
             <p className="text-xs text-[#94A3B8]">
-              Cryptographically verified AI agents executing locally on this workstation with dedicated Ed25519 identity keys
+              Agents associated with this account via Shield device enrollment and fleet memberships, enriched from the Oracle by DID. Shared cloud agents serve every enrolled tenant; dedicated locals run on one endpoint.
             </p>
           </div>
         </div>
@@ -128,36 +140,28 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
               ALL
             </button>
             <button
-              onClick={() => setFilterHarness('antigravity')}
+              onClick={() => setFilterHarness('SharedCloud')}
               className={`px-2.5 py-1.5 transition-colors border-l border-[#2D3D52] ${
-                filterHarness === 'antigravity' ? 'bg-[#1E2D40] text-white' : 'bg-[#0E1318] text-[#64748B] hover:text-[#94A3B8]'
+                filterHarness === 'SharedCloud' ? 'bg-[#1E2D40] text-white' : 'bg-[#0E1318] text-[#64748B] hover:text-[#94A3B8]'
               }`}
             >
-              AGY
+              SHARED
             </button>
             <button
-              onClick={() => setFilterHarness('claude_code')}
+              onClick={() => setFilterHarness('DedicatedLocal')}
               className={`px-2.5 py-1.5 transition-colors border-l border-[#2D3D52] ${
-                filterHarness === 'claude_code' ? 'bg-[#1E2D40] text-white' : 'bg-[#0E1318] text-[#64748B] hover:text-[#94A3B8]'
+                filterHarness === 'DedicatedLocal' ? 'bg-[#1E2D40] text-white' : 'bg-[#0E1318] text-[#64748B] hover:text-[#94A3B8]'
               }`}
             >
-              CLAUDE
+              DEDICATED
             </button>
             <button
-              onClick={() => setFilterHarness('codex')}
+              onClick={() => setFilterHarness('TenantSoftware')}
               className={`px-2.5 py-1.5 transition-colors border-l border-[#2D3D52] ${
-                filterHarness === 'codex' ? 'bg-[#1E2D40] text-white' : 'bg-[#0E1318] text-[#64748B] hover:text-[#94A3B8]'
+                filterHarness === 'TenantSoftware' ? 'bg-[#1E2D40] text-white' : 'bg-[#0E1318] text-[#64748B] hover:text-[#94A3B8]'
               }`}
             >
-              CODEX
-            </button>
-            <button
-              onClick={() => setFilterHarness('daemon')}
-              className={`px-2.5 py-1.5 transition-colors border-l border-[#2D3D52] ${
-                filterHarness === 'daemon' ? 'bg-[#1E2D40] text-white' : 'bg-[#0E1318] text-[#64748B] hover:text-[#94A3B8]'
-              }`}
-            >
-              SHIELD
+              TENANT
             </button>
           </div>
 
@@ -173,6 +177,16 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
       </div>
 
       {/* Agents Grid */}
+      {loadError && (
+        <div className="bg-[#121820] border border-[#232F3E] p-4 text-sm font-mono text-rose-300" role="alert">
+          Account fleet unavailable: {loadError}
+        </div>
+      )}
+      {!loadError && agents.length === 0 && (
+        <div className="bg-[#121820] border border-[#232F3E] p-4 text-sm font-mono text-[#94A3B8]">
+          No agents are associated with this account yet. Enroll a device (its bound agent appears here automatically) or add a fleet membership for this tenant.
+        </div>
+      )}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {filteredAgents.map(agent => (
           <div
@@ -184,7 +198,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
               <div className="flex items-start justify-between gap-2 border-b border-[#1E2836] pb-3 mb-3">
                 <div className="flex items-center space-x-2.5">
                   <div className="w-8 h-8 bg-[#18222F] border border-[#2B3B4E] flex items-center justify-center text-[#4A9EFF]">
-                    {agent.harness === 'daemon' ? (
+                    {agent.deploymentScope === 'DedicatedLocal' || agent.deploymentScope === 'SharedCloud' ? (
                       <Cpu className="w-4 h-4 text-[#10B981]" />
                     ) : (
                       <Terminal className="w-4 h-4" />
@@ -210,10 +224,10 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
                       ? 'bg-[#3B82F6]/10 text-[#3B82F6] border-[#3B82F6]/30'
                       : 'bg-[#64748B]/10 text-[#94A3B8] border-[#64748B]/30'
                   }`}>
-                    {agent.status}
+                    {agent.registrationStatus}
                   </span>
                   <span className="text-[10px] font-mono text-[#64748B] mt-1">
-                    TIER {agent.verificationTier} ORACLE VERIFIED
+                    {agent.oracleRegistered ? 'ORACLE-REGISTERED' : 'NOT IN ORACLE'}
                   </span>
                 </div>
               </div>
@@ -262,55 +276,26 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
               </div>
 
               {/* Metrics Ribbon */}
-              {agent.id === 'shield.local' && liveResources ? (
-                <div className="grid grid-cols-4 gap-2 mb-4 font-mono text-center">
-                  <div className="bg-[#0E141C] border border-[#1E2836] p-2">
-                    <div className="text-[10px] text-[#64748B] uppercase">Host CPU</div>
-                    <div className="text-sm font-bold text-[#10B981] mt-0.5">
-                      {liveResources.current.cpu_pct.toFixed(1)}%
-                    </div>
-                  </div>
-                  <div className="bg-[#0E141C] border border-[#1E2836] p-2">
-                    <div className="text-[10px] text-[#64748B] uppercase">Host RAM</div>
-                    <div className="text-sm font-bold text-[#4A9EFF] mt-0.5">
-                      {liveResources.current.ram_pct.toFixed(1)}%
-                    </div>
-                  </div>
-                  <div className="bg-[#0E141C] border border-[#1E2836] p-2">
-                    <div className="text-[10px] text-[#64748B] uppercase">TCP Sockets</div>
-                    <div className="text-sm font-bold text-white mt-0.5">
-                      {liveResources.current.tcp_established}
-                    </div>
-                  </div>
-                  <div className="bg-[#0E141C] border border-[#1E2836] p-2">
-                    <div className="text-[10px] text-[#64748B] uppercase">Shield Load</div>
-                    <div className="text-sm font-bold text-[#F59E0B] mt-0.5">
-                      {liveResources.current.load_1m.toFixed(2)}
-                    </div>
+              <div className="grid grid-cols-3 gap-2 mb-4 font-mono text-center">
+                <div className="bg-[#0E141C] border border-[#1E2836] p-2">
+                  <div className="text-[10px] text-[#64748B] uppercase">Registration</div>
+                  <div className="text-sm font-bold text-[#10B981] mt-0.5 truncate" title={agent.membershipState || agent.registrationStatus}>
+                    {agent.registrationStatus}
                   </div>
                 </div>
-              ) : (
-                <div className="grid grid-cols-3 gap-2 mb-4 font-mono text-center">
-                  <div className="bg-[#0E141C] border border-[#1E2836] p-2">
-                    <div className="text-[10px] text-[#64748B] uppercase">AIS Trust Score</div>
-                    <div className="text-sm font-bold text-[#10B981] mt-0.5">
-                      {agent.currentAis ? `${agent.currentAis.toFixed(1)}/100` : 'N/A'}
-                    </div>
-                  </div>
-                  <div className="bg-[#0E141C] border border-[#1E2836] p-2">
-                    <div className="text-[10px] text-[#64748B] uppercase">Anchored Roots</div>
-                    <div className="text-sm font-bold text-[#4A9EFF] mt-0.5">
-                      {agent.anchoredRootsCount}
-                    </div>
-                  </div>
-                  <div className="bg-[#0E141C] border border-[#1E2836] p-2">
-                    <div className="text-[10px] text-[#64748B] uppercase">Intents Evaluated</div>
-                    <div className="text-sm font-bold text-white mt-0.5">
-                      {agent.intentsEvaluated.toLocaleString()}
-                    </div>
+                <div className="bg-[#0E141C] border border-[#1E2836] p-2">
+                  <div className="text-[10px] text-[#64748B] uppercase">Scope</div>
+                  <div className="text-sm font-bold text-[#4A9EFF] mt-0.5 truncate" title={agent.deploymentScope}>
+                    {agent.deploymentScope}
                   </div>
                 </div>
-              )}
+                <div className="bg-[#0E141C] border border-[#1E2836] p-2">
+                  <div className="text-[10px] text-[#64748B] uppercase">Last Seen</div>
+                  <div className="text-sm font-bold text-white mt-0.5 truncate" title={agent.lastSeen || 'Not reported'}>
+                    {agent.lastSeen || 'Not reported'}
+                  </div>
+                </div>
+              </div>
             </div>
 
             {/* Wallet & Action Bar */}
