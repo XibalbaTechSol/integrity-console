@@ -144,11 +144,13 @@ export function AgentIdentityHubPage() {
       tokenId: deviceAgent.handle === 'xibalba.agy' ? '10774' : '1',
       chainId: BASE_SEPOLIA_CHAIN_ID,
       name: deviceAgent.name,
-      description: `Local ${deviceAgent.harness} device enclave running on ${deviceAgent.runtime}`,
+      description: `${deviceAgent.deploymentScope} fleet agent · placement: ${deviceAgent.runtime} · sources: ${deviceAgent.sources.join(', ') || 'not reported'}`,
       image: null,
       agentURI: '',
-      owner: deviceAgent.ethAddress || '0x7530bd7Cb142C50d5cC742EdF02263f368e89E2f',
-      walletAddress: deviceAgent.ethAddress || '0x7530bd7Cb142C50d5cC742EdF02263f368e89E2f',
+      // No fallback wallet: an agent with no controller reported must not be
+      // staked under an invented address.
+      owner: deviceAgent.ethAddress || '',
+      walletAddress: deviceAgent.ethAddress || '',
       active: true,
       x402Support: false,
       services: [],

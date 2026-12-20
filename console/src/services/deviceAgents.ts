@@ -1,26 +1,43 @@
 /**
- * Device Agent Roster & Telemetry Service
- * Discovers and monitors agents executing on local workstations/devices (Antigravity, Claude Code, Codex, local scripts)
- * and interfaces with the GCP Rust Oracle and BCC Middleware.
+ * Account Fleet Roster Service
+ * Loads this account's agents from Shield's fleet projection
+ * (GET /api/shield/agents?tenant_id=<SHIELD_TENANT_ID>): Shield device
+ * enrollment + ontology FleetMemberships for the tenant, enriched from the
+ * Oracle by DID server-side. The Oracle's global directory is never used as
+ * a roster, and no field is invented where the projection reports none.
  */
-import { ORACLE_URL, BCC_MIDDLEWARE_URL } from '../config';
+import { ORACLE_URL, BCC_MIDDLEWARE_URL, SHIELD_TENANT_ID } from '../config';
 import { BASE_SEPOLIA_CHAIN_ID } from '../constants';
+import { shieldBackend } from './shieldBackend';
+import type { ShieldFleetAgent } from '../types/shield';
 
 export interface DeviceAgentStatus {
   id: string; // DID
   name: string;
   handle: string;
+  /** Retained for harness-era callers; the projection reports deployment
+   * scope instead (see deploymentScope), so this is always 'custom'. */
   harness: 'antigravity' | 'claude_code' | 'codex' | 'daemon' | 'custom';
+  /** Placement as reported: enrolled device ids, snapshot hosts, or an
+   * explicit 'not reported' marker -- never a guessed runtime. */
   runtime: string;
   status: 'active' | 'idle' | 'enforcing' | 'quarantined';
-  lastSeen: string;
+  /** Latest real last-seen (enrolled device or fleet membership), if any. */
+  lastSeen?: string | null;
   ed25519Fingerprint: string;
-  verificationTier: number;
+  /** Unset when the projection's Oracle lookup does not report a tier. */
+  verificationTier?: number;
   ethAddress?: string;
   currentAis?: number;
-  anchoredRootsCount: number;
-  intentsEvaluated: number;
+  anchoredRootsCount?: number;
+  intentsEvaluated?: number;
   localPath?: string;
+  // Fleet-projection fields (no mock defaults):
+  registrationStatus: string;
+  membershipState?: string | null;
+  oracleRegistered: boolean;
+  deploymentScope: string;
+  sources: string[];
 }
 
 export interface AnchoredBehaviorRecord {
@@ -66,33 +83,50 @@ export interface ProtocolDoctorCheck {
 }
 
 /**
- * Loads the device agent roster from the live Oracle (/v1/agents).
- * No hardcoded/mock agent data is used.
+ * Loads this account's fleet roster from Shield's fleet projection.
+ * Throws (rather than returning a fabricated empty-looking list) when no
+ * tenant is configured or the projection is unavailable, so the UI can
+ * show an unavailable state instead of a silent empty roster.
  */
 export async function fetchDeviceAgents(): Promise<DeviceAgentStatus[]> {
-  try {
-    const res = await fetch('https://integrity-oracle.onrender.com/v1/agents');
-    if (!res.ok) return [];
-    const list = await res.json();
-    if (!Array.isArray(list)) return [];
-    return list.map(a => ({
-      id: a.id,
-      name: a.handle || a.name || a.id,
-      handle: a.handle || '',
-      harness: 'custom',
-      runtime: 'Remote (Oracle)',
-      status: 'active',
-      lastSeen: new Date().toISOString(),
-      ed25519Fingerprint: a.id,
-      verificationTier: a.verification_tier ?? 1,
-      currentAis: undefined,
-      anchoredRootsCount: 0,
-      intentsEvaluated: 0,
-      localPath: undefined,
-    }));
-  } catch {
-    return [];
+  if (!SHIELD_TENANT_ID) {
+    throw new Error('VITE_SHIELD_TENANT_ID is not configured; the account fleet cannot be resolved.');
   }
+  const res = await shieldBackend.agents(SHIELD_TENANT_ID);
+  const list: ShieldFleetAgent[] = Array.isArray(res.agents) ? res.agents : [];
+  return list.map(a => {
+    const deviceIds = (a.devices || []).map(d => d.device_id).filter(Boolean);
+    const hostNames = (a.hosts || []).map(h => h.host_name || h.host).filter(Boolean);
+    const seen = [...(a.devices || []).map(d => d.last_seen_at).filter(Boolean) as string[]];
+    const registered = a.registration_status === 'registered' || a.membership_state === 'Registered';
+    return {
+      id: a.agent_id,
+      name: a.display_name || a.name || a.handle || a.agent_id,
+      handle: a.handle || '',
+      harness: 'custom' as const,
+      runtime: deviceIds.length
+        ? deviceIds.join(', ')
+        : hostNames.length
+          ? hostNames.join(', ')
+          : a.deployment_scope === 'SharedCloud'
+            ? 'Shared cloud (serves enrolled tenants)'
+            : 'No host reported in fleet projection',
+      status: registered ? ('active' as const) : ('idle' as const),
+      lastSeen: seen.length ? seen.sort()[seen.length - 1] : null,
+      ed25519Fingerprint: a.agent_id,
+      verificationTier: undefined,
+      ethAddress: a.controller || a.wallet_address || undefined,
+      currentAis: undefined,
+      anchoredRootsCount: undefined,
+      intentsEvaluated: undefined,
+      localPath: undefined,
+      registrationStatus: a.registration_status,
+      membershipState: a.membership_state,
+      oracleRegistered: Boolean(a.oracle_registered),
+      deploymentScope: a.deployment_scope,
+      sources: a.sources || [],
+    };
+  });
 }
 
 export async function runProtocolDoctor(): Promise<ProtocolDoctorCheck[]> {

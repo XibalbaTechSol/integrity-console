@@ -8,6 +8,7 @@ import type {
     ShieldDashboardSummary,
     ShieldDetectionQuality,
     ShieldDevice,
+    ShieldFleetAgent,
     ShieldAgentBinding,
     ShieldEnforcementOutcome,
     ShieldEnrollment,
@@ -27,6 +28,7 @@ export type {
     ShieldDecisionRecord,
     ShieldDetectionQuality,
     ShieldDevice,
+    ShieldFleetAgent,
     ShieldAgentBinding,
     ShieldEnforcementOutcome,
     ShieldEnrollment,
@@ -101,6 +103,11 @@ export const shieldBackend = {
         adminGet<ShieldDashboardSummary>('/api/shield/dashboard-summary', { tenant_id: tenantId }, token),
     listDevices: (tenantId: string) =>
         adminGet<{ devices: ShieldDevice[] }>('/api/shield/devices', { tenant_id: tenantId }),
+    // Account-scoped fleet projection (enrollment + fleet memberships for this
+    // tenant, Oracle-enriched by DID). This is the roster source -- never the
+    // Oracle's global /v1/agents directory.
+    agents: (tenantId: string, token = SHIELD_BACKEND_TOKEN) =>
+        adminGet<{ tenant_id: string; agents: ShieldFleetAgent[] }>('/api/shield/agents', { tenant_id: tenantId }, token),
     agentBindings: (tenantId: string, deviceId: string) =>
         adminGet<{ bindings: ShieldAgentBinding[] }>(`/api/shield/devices/${encodeURIComponent(deviceId)}/agent-bindings`, { tenant_id: tenantId }),
     getDevice: (tenantId: string, deviceId: string) =>

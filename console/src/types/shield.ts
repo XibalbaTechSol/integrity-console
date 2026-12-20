@@ -1,3 +1,30 @@
+/** One agent in GET /api/shield/agents -- the account-scoped fleet projection
+ * (tenant enrollment + ontology FleetMembership snapshot, Oracle-enriched by DID). */
+export interface ShieldFleetAgent {
+    agent_id: string;
+    did: string;
+    handle: string | null;
+    name: string | null;
+    display_name: string;
+    wallet_address: string | null;
+    controller: string | null;
+    oracle_registered: boolean;
+    registration_status: string;
+    membership_state: string | null;
+    deployment_scope: string;
+    devices: Array<{
+        device_id: string;
+        device_role: string | null;
+        agent_label: string | null;
+        registration_status: string | null;
+        memory_scope: string | null;
+        last_seen_at: string | null;
+    }>;
+    hosts: Array<{ host: string; host_name: string | null }>;
+    sources: string[];
+    synthetic: boolean;
+}
+
 export interface ShieldDevice {
     tenant_id: string;
     device_id: string;
