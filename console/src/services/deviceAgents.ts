@@ -132,18 +132,19 @@ export async function fetchDeviceAgents(): Promise<DeviceAgentStatus[]> {
 export async function runProtocolDoctor(): Promise<ProtocolDoctorCheck[]> {
   const checks: ProtocolDoctorCheck[] = [];
 
-  // 1. Oracle Health
+  // 1. Oracle Health. The configured ORACLE_URL points at the authenticated
+  // userapi gateway on hosted deployments, which an unauthenticated probe
+  // cannot use; probe the public Renderer Oracle directly. (The former GCP
+  // Cloud Run host is dead — billing disabled on that project.)
   const t0 = performance.now();
-  const oracleBase = (typeof window !== 'undefined' && !ORACLE_URL.includes('arx5e7ap3q'))
-    ? 'https://integrity-oracle-arx5e7ap3q-uc.a.run.app'
-    : ORACLE_URL;
+  const oracleBase = 'https://integrity-oracle.onrender.com';
   try {
     const res = await fetch(`${oracleBase}/v1/agents`, { method: 'GET' });
     const lat = Math.round(performance.now() - t0);
     checks.push({
       id: 'oracle-service',
       category: 'oracle',
-      name: 'GCP Rust Oracle Service',
+      name: 'Integrity Oracle Service (Render)',
       target: `${oracleBase}/v1/agents`,
       status: res.ok ? 'healthy' : 'failing',
       latencyMs: lat,
@@ -154,7 +155,7 @@ export async function runProtocolDoctor(): Promise<ProtocolDoctorCheck[]> {
     checks.push({
       id: 'oracle-service',
       category: 'oracle',
-      name: 'GCP Rust Oracle Service',
+      name: 'Integrity Oracle Service (Render)',
       target: `${oracleBase}/v1/agents`,
       status: 'failing',
       latencyMs: Math.round(performance.now() - t0),
@@ -165,16 +166,14 @@ export async function runProtocolDoctor(): Promise<ProtocolDoctorCheck[]> {
 
   // 2. BCC Middleware
   const t1 = performance.now();
-  const bccBase = (typeof window !== 'undefined' && !BCC_MIDDLEWARE_URL.includes('arx5e7ap3q'))
-    ? 'https://bcc-middleware-arx5e7ap3q-uc.a.run.app'
-    : BCC_MIDDLEWARE_URL;
+  const bccBase = 'https://bcc-middleware.onrender.com';
   try {
     const res = await fetch(`${bccBase}/health`, { method: 'GET' });
     const lat = Math.round(performance.now() - t1);
     checks.push({
       id: 'bcc-middleware',
       category: 'bcc',
-      name: 'GCP BCC Policy Middleware',
+      name: 'BCC Policy Middleware (Render)',
       target: `${bccBase}/health`,
       status: res.ok ? 'healthy' : 'failing',
       latencyMs: lat,
@@ -185,7 +184,7 @@ export async function runProtocolDoctor(): Promise<ProtocolDoctorCheck[]> {
     checks.push({
       id: 'bcc-middleware',
       category: 'bcc',
-      name: 'GCP BCC Policy Middleware',
+      name: 'BCC Policy Middleware (Render)',
       target: `${bccBase}/health`,
       status: 'failing',
       latencyMs: Math.round(performance.now() - t1),
