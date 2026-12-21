@@ -125,6 +125,12 @@ Accepted visual concept: `/home/xibalba/.codex/generated_images/01a0a41a-5a75-71
 | `ProvenanceValue` | Label, redacted value, source tier, timestamp, copy, inspect, and source link. |
 | `SchemaDisclosure` | Human summary first; expandable canonical JSON/schema, hash algorithm, version, and raw fields second. |
 | `StatusState` | One of confirmed, pending, failed, rejected, revoked, expired, unavailable, or permission denied. Includes text, not color alone. |
+| `FleetAgentCard` | One projected membership: handle/name, DID class (subject vs legacy key), placement, evidence source, observed liveness, last seen. Unknown fields read "not reported"; a tier or status is never defaulted. |
+| `FleetEvidenceTable` | One row per membership with its assertion source and observed surfaces; synthetic personas are marked as such, never silently mixed into the operator fleet. |
+
+The fleet is a projection, not a page constant: `FleetContext` fetches Shield's
+account-scoped roster once and the identity hub, dashboard strip, device roster
+and evidence table all read it. See `../FLEET-PROJECTION.md`.
 
 ### Cryptographic evidence
 

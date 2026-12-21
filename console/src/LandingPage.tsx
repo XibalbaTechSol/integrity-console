@@ -109,7 +109,7 @@ const CONSOLE_SURFACES = [
     route: '/identity',
     name: 'Agent Identity Hub & Agent0 Explorer',
     icon: Cpu,
-    body: 'Unified identity plane: Off-chain Ed25519 DIDs, on-chain ERC-8004 Public Passports on Base Sepolia (84532), Agent-to-Agent (A2A) discovery, and policy-confined SovereignAgent wallets.',
+    body: 'Unified identity plane: one account fleet projected from Shield (subject and legacy-key DIDs, each with its evidence source), off-chain Ed25519 identities, on-chain ERC-8004 Public Passports on Base Sepolia (84532), Agent-to-Agent (A2A) discovery, and policy-confined SovereignAgent wallets.',
     tag: 'ERC-8004 / DID',
   },
   {
@@ -123,7 +123,7 @@ const CONSOLE_SURFACES = [
     route: '/shield',
     name: 'Xibalba Shield & Fleet Defense',
     icon: ShieldCheck,
-    body: 'On-device eBPF kernel security, LSM execution containment, signed syscall spans, and synthetic HIPAA/SOC-2 safeguard gates verifying offline.',
+    body: 'On-device eBPF kernel security, LSM execution containment, signed syscall spans, and the tenant-scoped fleet projection that feeds every console surface (shared cloud reasoner, dedicated local enforcers, observed liveness).',
     tag: 'eBPF / Security',
   },
   {

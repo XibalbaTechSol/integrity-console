@@ -1,7 +1,7 @@
 # Integrity Console — System Specification
 
-**Version:** 3.1.0
-**Updated:** 2026-12-13
+**Version:** 3.2.0
+**Updated:** 2026-12-21
 **Status:** Authoritative for this repository's internals. Cross-product
 boundaries are owned by `integrity-core/docs/ecosystem/` (see
 [docs/ecosystem/README.md](docs/ecosystem/README.md)).
@@ -131,10 +131,14 @@ integrity-console/
   deployment manifest in `console/src/deployments.baseSepolia.json`.
   ERC-8004 identity/passport views live in the identity hub and
   `console/src/components/agent0/`.
-- **State:** React context (`DashboardContext`, `SettingsContext`); the
-  authenticated agent scope comes from the user API's `/me/agents` ownership
-  projection, with the unscoped Oracle directory behind
-  `VITE_ALLOW_UNSCOPED_AGENT_DIRECTORY=true` (operator/dev only).
+- **State:** React context (`DashboardContext`, `FleetContext`,
+  `SettingsContext`); the authenticated agent scope comes from the user API's
+  `/me/agents` ownership projection, with the unscoped Oracle directory behind
+  `VITE_ALLOW_UNSCOPED_AGENT_DIRECTORY=true` (operator/dev only). The fleet
+  view is the account-scoped Shield projection (`/api/shield/agents`), fetched
+  once by `FleetContext` and shared by the identity hub, dashboard strip,
+  device roster and evidence table -- no page keeps its own agent constants.
+  See `console/docs/FLEET-PROJECTION.md`.
 - **Tests:** Vitest unit tests (`npm test`), Playwright e2e
   (`npm run test-e2e`, validation config via `npm run test:e2e:validation`).
 
@@ -248,9 +252,13 @@ from `integrity-core` (git source in `console/demo/pyproject.toml`).
 ## 8. Functional requirements
 
 1. **Agent fleet observability:** display Oracle-computed AIS (with grounding,
-   compliance, sacrifice, entropy components), telemetry, and agent identity
-   (DID `did:integrity:<hex>`, ERC-8004 binding, XNS handle), scoped to the
-   signed-in user's owned agents by default.
+   compliance, sacrifice, entropy components), telemetry, and the agent
+   identity the projection reports -- subject (`did:integrity:agent:...`) or
+   legacy key DID, DID class, ERC-8004 binding when present, XNS handle --
+   scoped to the signed-in account's tenant fleet from Shield
+   (`/api/shield/agents`). Every row states its evidence source; demo personas
+   are marked synthetic and kept out of the operator's fleet; unknown state is
+   shown as unknown, never inferred from registration.
 2. **Evidence inspection:** surface BCC commitments/audit entries, provenance,
    reconciliation, and Cortex memory evidence with explicit source and
    unavailable states; never fabricate a verified state when a source is
