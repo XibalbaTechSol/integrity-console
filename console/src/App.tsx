@@ -10,6 +10,7 @@ import PrivacyPage from './pages/PrivacyPage';
 import TermsPage from './pages/TermsPage';
 
 import { DashboardProvider } from './context/DashboardContext';
+import { FleetProvider } from './context/FleetContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import MainAppLayout from './layouts/MainAppLayout';
@@ -32,6 +33,7 @@ function App() {
     <ErrorBoundary fallbackTitle="Integrity Console encounter error">
       <SettingsProvider>
         <DashboardProvider>
+          <FleetProvider>
           <Routes>
             <Route path="/" element={<LandingPage />} />
             <Route path="/auth" element={<AuthPage />} />
@@ -95,6 +97,7 @@ function App() {
               <Route path="/developer" element={<Navigate to="/dashboard" replace />} />
             </Route>
           </Routes>
+          </FleetProvider>
         </DashboardProvider>
       </SettingsProvider>
     </ErrorBoundary>

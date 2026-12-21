@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 
 import { useDashboard } from '../context/DashboardContext';
+import { FleetSummaryStrip } from '../components/fleet/FleetSummaryStrip';
 import {
   oracle,
   type AisResponse,
@@ -65,54 +66,6 @@ const formatItk = (value?: string | null) => {
   }
 };
 
-const CANONICAL_TRIAD = [
-  {
-    alias: 'xibalba.agy',
-    role: 'Antigravity Orchestrator',
-    model: 'Gemini 2.5 Pro Extended',
-    did: 'did:integrity:b1a72980e8e45e97c7b92982a89b1963e470b45fa955c9bd245f046e1e32e39a',
-    erc8004Token: '10774',
-    scope: 'agent:agy',
-    badge: 'TRIAD CORE',
-  },
-  {
-    alias: 'xibalba.claude',
-    role: 'Claude Code Author',
-    model: 'Claude 3.7 Sonnet',
-    did: 'did:integrity:f07438ae1fb67f6ab1a21df87fb4771bead162c502c6e98cfa0bbdd7020a7e75',
-    erc8004Token: 'Pending',
-    scope: 'agent:claude',
-    badge: 'TRIAD AUTHOR',
-  },
-  {
-    alias: 'xibalba.codex',
-    role: 'Codex Verification Specialist',
-    model: 'Codex Reasoning',
-    did: 'did:integrity:d73b98dd869948c27c7cc16d53683779a23c46daf3020e221955d67d1a8723c5',
-    erc8004Token: 'Pending',
-    scope: 'agent:codex',
-    badge: 'TRIAD VERIFIER',
-  },
-];
-
-const CANONICAL_SHIELD_PAIR = [
-  {
-    alias: 'shield.local',
-    role: 'Workstation Edge Daemon',
-    model: 'Jev Fast Classifier',
-    did: 'did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861',
-    scope: 'agent:shield.local',
-    badge: 'EDGE KERNEL',
-  },
-  {
-    alias: 'shield.cloud',
-    role: 'Fleet Defense Coordinator',
-    model: 'Hermes 3 Reasoning',
-    did: 'did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4',
-    scope: 'agent:shield.cloud',
-    badge: 'FLEET C2',
-  },
-];
 
 export default function ProtocolDashboardPage() {
   const { agents, selectedAgent, setSelectedAgent } = useDashboard();
@@ -434,55 +387,7 @@ export default function ProtocolDashboardPage() {
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
-          {CANONICAL_TRIAD.map((agent) => (
-            <div
-              key={agent.alias}
-              style={{
-                background: 'rgba(30, 41, 59, 0.5)',
-                border: '1px solid rgba(59, 130, 246, 0.2)',
-                borderRadius: 0,
-                padding: '14px',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.65rem', fontWeight: 800, color: '#60a5fa', letterSpacing: '0.05em' }}>
-                  {agent.badge}
-                </span>
-                <span style={{ width: '8px', height: '8px', borderRadius: 0, background: '#22c55e' }} />
-              </div>
-              <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#f8fafc' }}>{agent.alias}</div>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: '8px' }}>{agent.role}</div>
-              <div style={{ fontSize: '0.7rem', color: '#64748b', fontFamily: 'monospace' }}>
-                {short(agent.did, 12, 6)}
-              </div>
-            </div>
-          ))}
-
-          {CANONICAL_SHIELD_PAIR.map((agent) => (
-            <div
-              key={agent.alias}
-              style={{
-                background: 'rgba(30, 41, 59, 0.5)',
-                border: '1px solid rgba(239, 68, 68, 0.2)',
-                borderRadius: 0,
-                padding: '14px',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.65rem', fontWeight: 800, color: '#f87171', letterSpacing: '0.05em' }}>
-                  {agent.badge}
-                </span>
-                <span style={{ width: '8px', height: '8px', borderRadius: 0, background: '#22c55e' }} />
-              </div>
-              <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#f8fafc' }}>{agent.alias}</div>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: '8px' }}>{agent.role}</div>
-              <div style={{ fontSize: '0.7rem', color: '#64748b', fontFamily: 'monospace' }}>
-                {short(agent.did, 12, 6)}
-              </div>
-            </div>
-          ))}
-        </div>
+        <FleetSummaryStrip />
       </section>
 
       {/* ─── SELECTED AGENT 360 & CROSS-SYSTEM INTELLIGENCE ─────────────── */}
