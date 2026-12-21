@@ -175,8 +175,8 @@ class Settings(BaseSettings):
     # callback URL is this service's own /auth/auth0/callback and must be
     # registered in the Auth0 application's Allowed Callback URLs; without
     # it the Auth0 flow routes fail closed (503). AUTH0_AUDIENCE is optional.
-    auth0_domain: str = "dev-xibalba-solutions.us.auth0.com"
-    auth0_client_id: str = "PK3wrtR5kJT9sAXfcQRYaJvsH0KfQw9r"
+    auth0_domain: str = "dev-17fzdbemoh2eupfy.us.auth0.com"
+    auth0_client_id: str = "7uamhKbNtiFU8hJhXjkG21Lmp4g1j9rk"
     auth0_callback_url: str = ""
     auth0_audience: str = ""
 

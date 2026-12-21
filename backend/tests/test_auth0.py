@@ -20,7 +20,7 @@ from app.auth0_flow import decode_flow_cookie, encode_flow_cookie, pkce_pair
 from xibalba_auth0 import Auth0Error, Auth0Verifier
 from app.config import settings
 
-DOMAIN = "dev-xibalba-solutions.us.auth0.com"
+DOMAIN = "dev-17fzdbemoh2eupfy.us.auth0.com"
 CLIENT_ID = "test-auth0-client-id"
 CALLBACK = "http://localhost:8090/auth/auth0/callback"
 
