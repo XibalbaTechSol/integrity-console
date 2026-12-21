@@ -235,9 +235,10 @@ Only now, and only on operator confirmation: delete `integrity-userapi-db`, remo
 ### Phase 7 — promote the pattern
 Record "Render = compute + static, Supabase = state" as the ecosystem standard, then apply it:
 - **Cortex** — has no database today, so it is a greenfield adopter rather than a migration.
-- **Shield** — Phase A of the Tier 3 work needs no database. Its control plane (durable promotion
-  state, device identity, remote-contain audit) adopts the pattern but on a **paid** tier, because
-  of the idle-pausing constraint in §2.1.
+- **Shield** — the mesh control plane already persists to SQLite by default and supports
+  PostgreSQL via `SHIELD_MESH_POSTGRES_URL` (`xibalba-shield/docs/design/immunity-mesh.md`
+  §4.9), so the pattern is adopted; the open item is only hosting that Postgres on a
+  **paid** tier, because of the idle-pausing constraint in §2.1.
 
 This document lives in `integrity-console` because the first migration does. Once Phase 5 proves the
 pattern, promote §1 to `integrity-core`'s `docs/ecosystem/` as the cross-repo standard.
