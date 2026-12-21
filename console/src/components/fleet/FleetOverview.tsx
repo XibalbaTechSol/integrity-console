@@ -78,6 +78,9 @@ function FleetCard({
               {handle}
             </strong>
             <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>{agent.name}</span>
+            {agent.instanceLabel && (
+              <span style={{ fontSize: '0.7rem', color: '#64748b', display: 'block' }}>{agent.instanceLabel}</span>
+            )}
           </div>
         </div>
         <span style={{
@@ -109,6 +112,22 @@ function FleetCard({
           <span style={{ color: '#f8fafc', fontWeight: 600 }}>{agent.deploymentScope}</span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+          <span style={{ color: '#64748b' }}>DID class:</span>
+          <span style={{ color: '#cbd5e1' }}>
+            {agent.didClass === 'SubjectId'
+              ? 'subject (durable)'
+              : agent.didClass === 'LegacyKeyId'
+                ? 'legacy key (non-rotatable)'
+                : 'not reported'}
+          </span>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+          <span style={{ color: '#64748b' }}>Liveness:</span>
+          <span style={{ color: agent.livenessState ? '#cbd5e1' : '#64748b' }}>
+            {agent.livenessState || 'unknown (not observed)'}
+          </span>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <span style={{ color: '#64748b' }}>Runtime:</span>
           <span style={{ color: '#cbd5e1', textAlign: 'right', maxWidth: '65%', overflow: 'hidden', textOverflow: 'ellipsis' }}>{agent.runtime}</span>
         </div>
@@ -127,7 +146,7 @@ function FleetCard({
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
           <span style={{ color: '#64748b', flexShrink: 0 }}>Evidence:</span>
           <span style={{ color: '#a78bfa', textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {agent.sources.length ? agent.sources.join(', ') : 'source not reported'}
+            {agent.assertedBy || (agent.sources.length ? agent.sources.join(', ') : 'source not reported')}
           </span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>

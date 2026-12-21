@@ -45,9 +45,10 @@ export function FleetEvidenceTable() {
                 <th style={{ padding: '0.6rem 0.75rem' }}>Agent</th>
                 <th style={{ padding: '0.6rem 0.75rem' }}>DID</th>
                 <th style={{ padding: '0.6rem 0.75rem' }}>Placement</th>
+                <th style={{ padding: '0.6rem 0.75rem' }}>DID class</th>
                 <th style={{ padding: '0.6rem 0.75rem' }}>Registration</th>
-                <th style={{ padding: '0.6rem 0.75rem' }}>Oracle</th>
-                <th style={{ padding: '0.6rem 0.75rem' }}>Asserted by</th>
+                <th style={{ padding: '0.6rem 0.75rem' }}>Liveness</th>
+                <th style={{ padding: '0.6rem 0.75rem' }}>Evidence</th>
               </tr>
             </thead>
             <tbody>
@@ -64,18 +65,26 @@ export function FleetEvidenceTable() {
                     {short(agent.id)}
                   </td>
                   <td style={{ padding: '0.55rem 0.75rem' }}>{agent.deploymentScope}</td>
-                  <td style={{ padding: '0.55rem 0.75rem' }}>{agent.registrationStatus}</td>
-                  <td style={{ padding: '0.55rem 0.75rem', color: agent.oracleRegistered ? '#34d399' : '#94a3b8' }}>
-                    {agent.oracleRegistered ? 'registered' : 'not reported'}
+                  <td style={{ padding: '0.55rem 0.75rem' }}>
+                    {agent.didClass === 'SubjectId' ? 'SubjectId' : agent.didClass === 'LegacyKeyId' ? 'LegacyKeyId' : 'not reported'}
+                  </td>
+                  <td style={{ padding: '0.55rem 0.75rem' }}>
+                    {agent.registrationStatus}
+                    <div style={{ color: agent.oracleRegistered ? '#34d399' : '#64748b', fontSize: '0.7rem' }}>
+                      oracle: {agent.oracleRegistered ? 'registered' : 'not reported'}
+                    </div>
+                  </td>
+                  <td style={{ padding: '0.55rem 0.75rem', color: agent.livenessState ? '#cbd5e1' : '#64748b' }}>
+                    {agent.livenessState || 'unknown'}
                   </td>
                   <td style={{ padding: '0.55rem 0.75rem', color: '#a78bfa' }}>
-                    {agent.sources.length ? agent.sources.join(', ') : 'not reported'}
+                    {agent.assertedBy || (agent.sources.length ? agent.sources.join(', ') : 'not reported')}
                   </td>
                 </tr>
               ))}
               {!loading && agents.length === 0 && (
                 <tr>
-                  <td colSpan={6} style={{ padding: '1rem 0.75rem', color: '#94a3b8' }}>
+                  <td colSpan={7} style={{ padding: '1rem 0.75rem', color: '#94a3b8' }}>
                     No memberships projected for this account.
                   </td>
                 </tr>

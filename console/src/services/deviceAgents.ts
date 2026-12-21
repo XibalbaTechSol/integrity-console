@@ -9,19 +9,19 @@
 import { ORACLE_URL, BCC_MIDDLEWARE_URL, SHIELD_TENANT_ID } from '../config';
 import { BASE_SEPOLIA_CHAIN_ID } from '../constants';
 import { shieldBackend } from './shieldBackend';
-import type { ShieldFleetAgent } from '../types/shield';
+import type { ShieldFleetAgent, ShieldReasoningScope } from '../types/shield';
 
 export interface DeviceAgentStatus {
   id: string; // DID
   name: string;
   handle: string;
-  /** Retained for harness-era callers; the projection reports deployment
-   * scope instead (see deploymentScope), so this is always 'custom'. */
-  harness: 'antigravity' | 'claude_code' | 'codex' | 'daemon' | 'custom';
+  /** Runtime family as reported by the projection; 'not reported' when absent. */
+  harness: string;
   /** Placement as reported: enrolled device ids, snapshot hosts, or an
    * explicit 'not reported' marker -- never a guessed runtime. */
   runtime: string;
-  status: 'active' | 'idle' | 'enforcing' | 'quarantined';
+  /** Observed liveness only. 'unknown' when nothing observed it. */
+  status: 'active' | 'idle' | 'enforcing' | 'quarantined' | 'unknown';
   /** Latest real last-seen (enrolled device or fleet membership), if any. */
   lastSeen?: string | null;
   ed25519Fingerprint: string;
@@ -40,6 +40,16 @@ export interface DeviceAgentStatus {
   sources: string[];
   /** True for demo/seed personas: shown separately, never as part of the fleet. */
   synthetic: boolean;
+  // v0.6 identity / evidence / observed-state axis:
+  didClass?: string | null;
+  assertedBy?: string | null;
+  observedOn?: string[];
+  livenessState?: string | null;
+  instanceLabel?: string | null;
+  identityConflict?: boolean;
+  agentRole?: string | null;
+  seenUnregistered?: boolean;
+  reasoningScope?: ShieldReasoningScope | null;
 }
 
 export interface AnchoredBehaviorRecord {
@@ -84,6 +94,69 @@ export interface ProtocolDoctorCheck {
   lastChecked: string;
 }
 
+const HARNESS_LABELS: Record<string, string> = {
+  AntigravityHarness: 'antigravity',
+  ClaudeCodeHarness: 'claude code',
+  CodexHarness: 'codex',
+  HermesHarness: 'hermes',
+  DaemonHarness: 'daemon',
+};
+
+/**
+ * Map one projection row to the UI model. Pure and exported so the mapping
+ * (especially the parts that must stay honest: unknown liveness, missing
+ * tier, evidence source) is unit-tested without a live Shield backend.
+ */
+export function toDeviceAgentStatus(a: ShieldFleetAgent): DeviceAgentStatus {
+  const deviceIds = (a.devices || []).map(d => d.device_id).filter(Boolean);
+  const hostNames = (a.hosts || []).map(h => h.host_name || h.host).filter(Boolean);
+  const seen = [
+    ...((a.devices || []).map(d => d.last_seen_at).filter(Boolean) as string[]),
+    ...(a.last_seen_at ? [a.last_seen_at] : []),
+  ].sort();
+  const liveness = (a.liveness_state || '').toLowerCase();
+  const status: DeviceAgentStatus['status'] =
+    liveness === 'enforcing' || liveness === 'active' || liveness === 'idle' || liveness === 'quarantined'
+      ? (liveness as DeviceAgentStatus['status'])
+      : 'unknown';
+  const harness = a.harness
+    ? (HARNESS_LABELS[a.harness] || a.harness.replace(/Harness$/, '').toLowerCase())
+    : 'not reported';
+  return {
+    id: a.agent_id,
+    name: a.display_name || a.name || a.handle || a.agent_id,
+    handle: a.handle || '',
+    harness,
+    runtime: deviceIds.length
+      ? deviceIds.join(', ')
+      : hostNames.length
+        ? hostNames.join(', ')
+        : a.deployment_scope === 'SharedCloud'
+          ? 'Shared cloud (serves enrolled tenants)'
+          : 'No host reported in fleet projection',
+    status,
+    lastSeen: seen.length ? seen[seen.length - 1] : null,
+    ed25519Fingerprint: a.agent_id,
+    verificationTier: undefined,
+    ethAddress: a.controller || a.wallet_address || undefined,
+    registrationStatus: a.registration_status,
+    membershipState: a.membership_state,
+    oracleRegistered: Boolean(a.oracle_registered),
+    deploymentScope: a.deployment_scope,
+    sources: a.sources || [],
+    synthetic: Boolean(a.synthetic),
+    didClass: a.did_class,
+    assertedBy: a.asserted_by,
+    observedOn: a.observed_on || [],
+    livenessState: a.liveness_state,
+    instanceLabel: a.instance_label,
+    identityConflict: Boolean(a.identity_conflict),
+    agentRole: a.agent_role,
+    seenUnregistered: Boolean(a.seen_unregistered),
+    reasoningScope: a.reasoning_scope,
+  };
+}
+
 /**
  * Loads this account's fleet roster from Shield's fleet projection.
  * Throws (rather than returning a fabricated empty-looking list) when no
@@ -96,40 +169,7 @@ export async function fetchDeviceAgents(): Promise<DeviceAgentStatus[]> {
   }
   const res = await shieldBackend.agents(SHIELD_TENANT_ID);
   const list: ShieldFleetAgent[] = Array.isArray(res.agents) ? res.agents : [];
-  return list.map(a => {
-    const deviceIds = (a.devices || []).map(d => d.device_id).filter(Boolean);
-    const hostNames = (a.hosts || []).map(h => h.host_name || h.host).filter(Boolean);
-    const seen = [...(a.devices || []).map(d => d.last_seen_at).filter(Boolean) as string[]];
-    const registered = a.registration_status === 'registered' || a.membership_state === 'Registered';
-    return {
-      id: a.agent_id,
-      name: a.display_name || a.name || a.handle || a.agent_id,
-      handle: a.handle || '',
-      harness: 'custom' as const,
-      runtime: deviceIds.length
-        ? deviceIds.join(', ')
-        : hostNames.length
-          ? hostNames.join(', ')
-          : a.deployment_scope === 'SharedCloud'
-            ? 'Shared cloud (serves enrolled tenants)'
-            : 'No host reported in fleet projection',
-      status: registered ? ('active' as const) : ('idle' as const),
-      lastSeen: seen.length ? seen.sort()[seen.length - 1] : null,
-      ed25519Fingerprint: a.agent_id,
-      verificationTier: undefined,
-      ethAddress: a.controller || a.wallet_address || undefined,
-      currentAis: undefined,
-      anchoredRootsCount: undefined,
-      intentsEvaluated: undefined,
-      localPath: undefined,
-      registrationStatus: a.registration_status,
-      membershipState: a.membership_state,
-      oracleRegistered: Boolean(a.oracle_registered),
-      deploymentScope: a.deployment_scope,
-      sources: a.sources || [],
-      synthetic: Boolean(a.synthetic),
-    };
-  });
+  return list.map(toDeviceAgentStatus);
 }
 
 export async function runProtocolDoctor(): Promise<ProtocolDoctorCheck[]> {
