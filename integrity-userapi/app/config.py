@@ -83,8 +83,8 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
 
     # --- Auth0 Universal OIDC / Social SSO ---
-    auth0_domain: str = "dev-xibalba-solutions.us.auth0.com"
-    auth0_client_id: str = "PK3wrtR5kJT9sAXfcQRYaJvsH0KfQw9r"
+    auth0_domain: str = "dev-17fzdbemoh2eupfy.us.auth0.com"
+    auth0_client_id: str = "7uamhKbNtiFU8hJhXjkG21Lmp4g1j9rk"
     auth0_audience: str = ""
 
     # --- Supabase Auth integration (legacy fallback) ---
