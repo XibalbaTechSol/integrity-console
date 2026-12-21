@@ -38,6 +38,8 @@ export interface DeviceAgentStatus {
   oracleRegistered: boolean;
   deploymentScope: string;
   sources: string[];
+  /** True for demo/seed personas: shown separately, never as part of the fleet. */
+  synthetic: boolean;
 }
 
 export interface AnchoredBehaviorRecord {
@@ -125,6 +127,7 @@ export async function fetchDeviceAgents(): Promise<DeviceAgentStatus[]> {
       oracleRegistered: Boolean(a.oracle_registered),
       deploymentScope: a.deployment_scope,
       sources: a.sources || [],
+      synthetic: Boolean(a.synthetic),
     };
   });
 }
