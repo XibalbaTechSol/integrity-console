@@ -26,7 +26,7 @@ Integrity aligns autonomous machine behavior with cryptographic and thermodynami
 | `/dashboard` | `ProtocolDashboardPage` | Executive command center, real-time telemetry, ecosystem status overview |
 | `/identity` | `AgentIdentityHubPage` | Agent Identity Hub: Canonical Triad (`xibalba.agy`, `xibalba.claude`, `xibalba.codex`), Shield fleet (`shield.local`, `shield.cloud`), on-chain ERC-8004 Token #10774 passport, and A2A dispatcher |
 | `/cortex` | `CortexMemoryPage` | Live Super-Cortex memory substrate (:4174), scope enclaves (`agent:*`, `shared`), knowledge graph propositions, and 3D studio integration |
-| `/shield` | `ShieldDefensePage` | Real-time Shield defense plane (:8435), workstation eBPF sensors, OPA policy gate, and containment actions |
+| `/shield` | `ShieldDefensePage` | Real-time Shield defense plane (:8435), workstation eBPF sensors, OPA policy gate, containment actions, and mesh immunity (behavior antibodies, signed immunity bundles, tenant-scoped herd hints, differentially private counts) |
 | `/intelligence` | `AisPage` | Oracle-computed Autonomous Integrity Score (AIS), derivation math, and closed-loop control zones (`GREEN` / `YELLOW` / `RED`) |
 
 ---
