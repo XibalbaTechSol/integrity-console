@@ -1,5 +1,14 @@
-import { describe, expect, it } from 'vitest';
-import { toDeviceAgentStatus } from './deviceAgents';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../config', () => ({
+  SHIELD_TENANT_ID: '',
+  ORACLE_URL: 'http://localhost:8080',
+  BCC_MIDDLEWARE_URL: 'http://localhost:8000',
+}));
+vi.mock('./shieldBackend', () => ({ shieldBackend: { agents: vi.fn() } }));
+
+import { fetchDeviceAgents, toDeviceAgentStatus } from './deviceAgents';
+import { shieldBackend } from './shieldBackend';
 import type { ShieldFleetAgent } from '../types/shield';
 
 const row = (overrides: Partial<ShieldFleetAgent> = {}): ShieldFleetAgent => ({
@@ -64,5 +73,14 @@ describe('toDeviceAgentStatus', () => {
   it('humanizes the harness and reports absence honestly', () => {
     expect(toDeviceAgentStatus(row()).harness).toBe('daemon');
     expect(toDeviceAgentStatus(row({ harness: null })).harness).toBe('not reported');
+  });
+});
+
+describe('fetchDeviceAgents', () => {
+  it('resolves the fleet without a client-selected tenant', async () => {
+    vi.mocked(shieldBackend.agents).mockResolvedValue({ tenant_id: 'server-resolved', agents: [] });
+    await expect(fetchDeviceAgents()).resolves.toEqual([]);
+    // No tenant param: the backend owns tenant scope.
+    expect(shieldBackend.agents).toHaveBeenCalledWith(undefined);
   });
 });

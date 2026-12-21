@@ -24,7 +24,9 @@ export function SystemSummaryCard({ system }: { system: 'shield' | 'cortex' }) {
   const label = system === 'shield' ? 'Shield' : 'Cortex';
   const uiUrl = withSharedAgentScope(system === 'shield' ? SHIELD_UI_URL : CORTEX_UI_URL, selectedAgent || undefined);
   const Icon = system === 'shield' ? ShieldCheck : BrainCircuit;
-  const tenantId = SHIELD_TENANT_ID || selectedAgent?.eth_address || '';
+  // The tenant is resolved server-side from deployment config; an agent DID is
+  // not a tenant. Only an explicit dev override is sent.
+  const tenantId = SHIELD_TENANT_ID || undefined;
 
   useEffect(() => {
     let active = true;
@@ -32,7 +34,6 @@ export function SystemSummaryCard({ system }: { system: 'shield' | 'cortex' }) {
     const load = async () => {
       try {
         if (system === 'shield') {
-          if (!tenantId) { if (active) setState({ loading: false, error: 'No Shield tenant configured for this dashboard.', metrics: [] }); return; }
           const summary = await shieldBackend.dashboardSummary(tenantId);
           const denied = summary.decisions_by_action?.deny ?? summary.decisions_by_action?.block ?? 0;
           const decided = Object.values(summary.decisions_by_action ?? {}).reduce((sum, v) => sum + v, 0);

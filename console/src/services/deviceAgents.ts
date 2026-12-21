@@ -159,15 +159,15 @@ export function toDeviceAgentStatus(a: ShieldFleetAgent): DeviceAgentStatus {
 
 /**
  * Loads this account's fleet roster from Shield's fleet projection.
- * Throws (rather than returning a fabricated empty-looking list) when no
- * tenant is configured or the projection is unavailable, so the UI can
- * show an unavailable state instead of a silent empty roster.
+ *
+ * The tenant is resolved server-side from deployment config; the console does
+ * not have to know it, and must not invent one (an agent DID is not a tenant).
+ * `VITE_SHIELD_TENANT_ID`, when set, is only an explicit override for isolated
+ * dev tenants. Throws only when the projection itself is unavailable, so the
+ * UI can show an unavailable state instead of a silent empty roster.
  */
 export async function fetchDeviceAgents(): Promise<DeviceAgentStatus[]> {
-  if (!SHIELD_TENANT_ID) {
-    throw new Error('VITE_SHIELD_TENANT_ID is not configured; the account fleet cannot be resolved.');
-  }
-  const res = await shieldBackend.agents(SHIELD_TENANT_ID);
+  const res = await shieldBackend.agents(SHIELD_TENANT_ID || undefined);
   const list: ShieldFleetAgent[] = Array.isArray(res.agents) ? res.agents : [];
   return list.map(toDeviceAgentStatus);
 }
