@@ -177,7 +177,8 @@ in their `system_state` tables) with live-Oracle proxying where implemented
   `GET /v1/shield/unregistered-agents`, `GET /v1/xns/available/{handle}`,
   `GET /v1/xns/handle/{handle}`, `GET|PUT /v1/admin/clinical-allowlist`.
 - `GET /api/shield/health`, `dashboard-summary`, `devices`,
-  `enforcement-outcomes`, `detection-quality`.
+  `agents` (live Shield proxy, tenant-pinned), `enforcement-outcomes`,
+  `detection-quality`.
 - `GET /cortex-api/api/status`, `stats`, `agents`,
   `agent/{agent_id}/summary`, `sessions`, `integrity-links`.
 

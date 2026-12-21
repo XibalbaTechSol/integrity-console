@@ -163,6 +163,13 @@ class Settings(BaseSettings):
     shield_tenant_id: str = ""
     cortex_tenant_id: str = ""
 
+    # Live Shield control plane for bridge routes the snapshot cannot model
+    # (the account fleet projection). Server-side only: the browser never
+    # holds the Shield admin token. Either value unset fails closed with 503.
+    shield_backend_url: str = ""
+    shield_admin_token: str = ""
+    shield_timeout_seconds: float = 20.0
+
     # --- App ---
     app_name: str = "integrity-userapi"
 

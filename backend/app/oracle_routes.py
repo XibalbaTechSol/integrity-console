@@ -29,6 +29,7 @@ from typing import Any
 from uuid import uuid4
 
 import asyncpg
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app import oracle_client
@@ -681,6 +682,49 @@ async def shield_bridge_devices(
 ) -> dict[str, Any]:
     summary = await shield_bridge_dashboard_summary(tenant_id=tenant_id, pool=pool, settings=settings)
     return {"devices": summary["devices"]}
+
+
+# Indirection so tests can substitute a fake transport without patching the
+# httpx module globally.
+http_client_factory = httpx.AsyncClient
+
+
+@router.get("/api/shield/agents")
+async def shield_bridge_agents(
+    tenant_id: str | None = Query(default=None),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Live proxy for Shield's account fleet projection.
+
+    The snapshot bridge cannot reproduce this: the projection joins tenant
+    enrollment with the ontology FleetMembership snapshot and Oracle-enriched
+    identities. Proxy the authoritative endpoint with the tenant pinned
+    server-side and the admin credential held server-side. Callers cannot
+    select a tenant.
+    """
+    eff_tid = _resolve_shield_tenant(tenant_id, settings)
+    base = (settings.shield_backend_url or "").strip().rstrip("/")
+    token = (settings.shield_admin_token or "").strip()
+    if not base or not token:
+        raise HTTPException(status_code=503, detail="shield backend proxy not configured")
+    try:
+        async with http_client_factory(
+            timeout=settings.shield_timeout_seconds, verify=True, follow_redirects=False
+        ) as client:
+            response = await client.get(
+                f"{base}/api/shield/agents",
+                params={"tenant_id": eff_tid},
+                headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=502, detail=f"shield backend unreachable: {type(exc).__name__}"
+        ) from exc
+    if response.status_code == 404:
+        raise HTTPException(status_code=502, detail="shield backend does not expose /api/shield/agents")
+    if response.status_code >= 400:
+        raise HTTPException(status_code=502, detail=f"shield backend returned {response.status_code}")
+    return response.json()
 
 
 @router.get("/api/shield/enforcement-outcomes")
