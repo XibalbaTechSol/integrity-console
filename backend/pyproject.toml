@@ -18,6 +18,7 @@ dependencies = [
     "cryptography>=42.0.0",
     "httpx>=0.27.0",
     "python-dotenv>=1.0.1",
+    "xibalba-ontology[shacl]",
 ]
 
 [dependency-groups]
@@ -38,3 +39,6 @@ testpaths = ["tests"]
 # The one shared Auth0 implementation for every Xibalba UI. Pinned by rev;
 # bump deliberately (see XibalbaTechSol/xibalba-auth0).
 xibalba-auth0 = { git = "https://github.com/XibalbaTechSol/xibalba-auth0", rev = "cb5fd23ef6ce6c11841a424ada276adb5e3b16e1" }
+# Shared ontology v0.7.0 (ERC-8004 passports as credentials). Pinned by rev
+# because v0.7.0 lives on the feat/subject-identity-v06 branch, not main/tag.
+xibalba-ontology = { git = "https://github.com/XibalbaTechSol/xibalba-ontology", rev = "06f5f565076f81287dd537f59698a436f269989a" }

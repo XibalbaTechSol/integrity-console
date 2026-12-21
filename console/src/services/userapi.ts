@@ -173,7 +173,29 @@ async function request<T>(path: string, options: RequestInit = {}, authed = fals
     return res.json();
 }
 
+export interface OntologyValidationReason {
+    shape: string;
+    focus_node: string;
+    path: string;
+    message: string;
+}
+
+export interface OntologyValidationResult {
+    conforms: boolean;
+    shape: string;
+    ontology_version: string;
+    loaded_ontology_version: string;
+    reasons: OntologyValidationReason[];
+}
+
 export const userapi = {
+    // v0.7 ontology guardrail: the shared agent-registration SHACL shape. Called before a
+    // registration is submitted so Console, Shield, Cortex and the Oracle agree on the actor.
+    validateAgentRegistration: (payload: Record<string, unknown>) =>
+        request<OntologyValidationResult>('/agent-registration/validate', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
     // Auth0 Universal Login is backend-mediated (authorization-code + PKCE):
     // the browser navigates to userapi, which redirects to Auth0 with the
     // google-oauth2/github connection pinned, then Auth0 returns to the

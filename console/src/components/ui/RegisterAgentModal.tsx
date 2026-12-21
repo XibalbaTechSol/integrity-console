@@ -5,6 +5,10 @@ import { useDashboard } from '../../context/DashboardContext';
 import { oracle, type OnchainRecordDto } from '../../services/oracle';
 import { describeHandleWriteError, handleStatusColor, handleStatusMessage, useHandleAvailability } from '../../services/xnsAvailability';
 import { AGENT_REGISTRY_ADDRESS, BASE_SEPOLIA_CHAIN_ID, EXPLORER_URL } from '../../constants';
+import { SHIELD_TENANT_ID } from '../../config';
+import { userapi } from '../../services/userapi';
+import { registerXnsOnchain } from '../../services/xnsOnchain';
+import { registerAgent0WithWallet } from '../../services/agent0';
 import {
   AGENT_REGISTRY_REGISTER_ABI,
   exportPrivateKeyPem,
@@ -54,6 +58,10 @@ export function RegisterAgentModal({ onClose, onSuccess }: Props) {
 
   const [offchainDone, setOffchainDone] = React.useState(false);
   const [onchain, setOnchain] = React.useState<OnchainRecordDto | null>(null);
+  const [xnsTx, setXnsTx] = React.useState<string | null>(null);
+  const [erc8004Token, setErc8004Token] = React.useState<string | null>(null);
+  const [tenant, setTenant] = React.useState(SHIELD_TENANT_ID);
+  const [stepStatus, setStepStatus] = React.useState<string | null>(null);
   const [lastTx, setLastTx] = React.useState<string | null>(null);
   const [busyStep, setBusyStep] = React.useState<number | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -100,8 +108,23 @@ export function RegisterAgentModal({ onClose, onSuccess }: Props) {
 
   const handleOk = handle.trim() === '' || handleStatus === 'available';
 
+  const checkOntology = async () => {
+    if (!key) throw new Error('No agent key yet.');
+    if (!tenant.trim()) throw new Error('Enter the tenant this agent belongs to.');
+    const result = await userapi.validateAgentRegistration({
+      did: key.did,
+      display_name: handle.trim() || key.did,
+      tenant_id: tenant.trim(),
+    });
+    if (!result.conforms) {
+      const reasons = result.reasons.map((r) => r.message).join(' ');
+      throw new Error(`Ontology v${result.ontology_version} rejected this agent: ${reasons}`);
+    }
+  };
+
   const doOffchain = () => run(1, async () => {
     if (!key) throw new Error('No agent key yet.');
+    await checkOntology();
     const res = await registerOffchain(key, { handle });
     setOffchainDone(true);
     addToast('success', res.outcome === 'created' ? 'Agent registered with the Oracle.' : 'Agent was already registered with this key.');
@@ -125,6 +148,29 @@ export function RegisterAgentModal({ onClose, onSuccess }: Props) {
     setOnchain(await oracle.onchainSync(key.did));
   });
 
+  const doXns = () => run(3, async () => {
+    if (!key) throw new Error('No agent key yet.');
+    if (!handle.trim()) throw new Error('Enter an XNS handle first.');
+    const res = await registerXnsOnchain({ did: key.did, handle, onStatus: setStepStatus });
+    setXnsTx(res.txHash);
+    addToast('success', `XNS handle "${handle}" registered on-chain.`);
+  });
+
+  const doErc8004 = () => run(4, async () => {
+    if (!key) throw new Error('No agent key yet.');
+    const res = await registerAgent0WithWallet(
+      {
+        name: handle.trim() || 'Agent',
+        description: `Agent ${key.did}`,
+        did: key.did,
+        agentWallet: walletAddress || undefined,
+      },
+      setStepStatus,
+    );
+    setErc8004Token(res.tokenId);
+    addToast('success', `ERC-8004 passport #${res.tokenId} minted and bound at the Oracle.`);
+  });
+
   const stepState = (n: number, done: boolean): StepState => (busyStep === n ? 'busy' : done ? 'done' : 'idle');
   const STEPS = [
     { n: 1, label: 'Register with the Oracle (off-chain, no gas)', action: doOffchain, done: offchainDone, ready: !!key && keySaved && handleOk },
@@ -134,6 +180,20 @@ export function RegisterAgentModal({ onClose, onSuccess }: Props) {
       action: doOnchain,
       done: !!onchain,
       ready: offchainDone && !!AGENT_REGISTRY_ADDRESS && !!walletAddress,
+    },
+    {
+      n: 3,
+      label: 'Register the XNS handle on-chain (through the agent’s SovereignAgent)',
+      action: doXns,
+      done: !!xnsTx,
+      ready: offchainDone && !!handle.trim() && !!walletAddress,
+    },
+    {
+      n: 4,
+      label: 'Mint the ERC-8004 passport and bind it at the Oracle',
+      action: doErc8004,
+      done: !!erc8004Token,
+      ready: offchainDone && !!walletAddress,
     },
   ];
 
@@ -191,6 +251,12 @@ export function RegisterAgentModal({ onClose, onSuccess }: Props) {
           )}
         </div>
 
+        <div className="form-group">
+          <label className="form-label" htmlFor="ra-tenant">Tenant</label>
+          <input id="ra-tenant" className="input" value={tenant} onChange={(e) => setTenant(e.target.value)} placeholder="your-tenant-id" disabled={offchainDone} />
+          <small className="text-muted">The v0.7 ontology requires exactly one tenant per agent. Every surface must agree on it.</small>
+        </div>
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
           {STEPS.map((s) => {
             const st = stepState(s.n, s.done);
@@ -216,6 +282,22 @@ export function RegisterAgentModal({ onClose, onSuccess }: Props) {
         {onchain && (
           <div className="text-muted" style={{ fontSize: '0.75rem' }}>
             On-chain record synced at block {onchain.synced_block}. Guardian <code>{onchain.guardian}</code>; no actor bound, so not settlement-eligible yet.
+          </div>
+        )}
+
+        {stepStatus && (
+          <div className="text-muted" role="status" style={{ fontSize: '0.75rem' }}>{stepStatus}</div>
+        )}
+
+        {xnsTx && (
+          <a href={`${EXPLORER_URL}/tx/${xnsTx}`} target="_blank" rel="noreferrer" style={{ fontSize: '0.72rem', color: 'var(--theme-accent)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            XNS registration tx <ExternalLink size={12} />
+          </a>
+        )}
+
+        {erc8004Token && (
+          <div className="text-muted" style={{ fontSize: '0.75rem' }}>
+            ERC-8004 passport minted: token <code>#{erc8004Token}</code>.
           </div>
         )}
 
