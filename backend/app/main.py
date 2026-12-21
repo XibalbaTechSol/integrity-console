@@ -24,6 +24,10 @@ from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import db, oracle_client, oracle_routes
+from app.ontology_validation import (
+    OntologyGuardUnavailable,
+    validate_agent_registration,
+)
 from app.auth0_flow import (
     FLOW_COOKIE_NAME,
     FLOW_TTL_SECONDS,
@@ -626,6 +630,25 @@ async def revoke_api_key(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="api key not found"
         )
+
+
+# --- Agent registration guardrails -------------------------------------------
+
+
+@app.post("/agent-registration/validate")
+async def validate_agent_registration_payload(body: dict) -> dict:
+    """Check a registration payload against the shared v0.7 agent shape.
+
+    The console calls this before it submits anything to the Oracle, so a
+    payload that would disagree across Shield, Cortex and Console is refused
+    here with the SHACL reasons instead of surfacing as fleet drift later.
+    """
+    try:
+        return validate_agent_registration(body)
+    except OntologyGuardUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
 
 
 # --- Agent ownership ----------------------------------------------------------
