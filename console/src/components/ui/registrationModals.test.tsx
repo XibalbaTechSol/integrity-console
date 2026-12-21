@@ -31,9 +31,10 @@ describe('RegisterAgentModal (v3)', () => {
     expect(html).toContain('Register with the Oracle (off-chain, no gas)');
     expect(html).toContain('XNS handle (optional)');
     expect(html).toContain('Save private_key.pem');
-    // No AgentRegistry in the Base Sepolia mirror yet: the on-chain step says so.
-    expect(html).toContain('available once AgentRegistry is deployed');
-    expect(html).not.toMatch(/SovereignAgent|registerCore|100 ITK/);
+    // The live Base Sepolia mirror now carries AgentRegistry, so the on-chain steps are enabled.
+    expect(html).toContain('Record on-chain (optional, one wallet transaction)');
+    expect(html).toContain('Register the XNS handle on-chain (through the agent’s SovereignAgent)');
+    expect(html).toContain('Mint the ERC-8004 passport');
     expect(urls.filter((u) => LEGACY_URL.test(u))).toEqual([]);
   });
 });
