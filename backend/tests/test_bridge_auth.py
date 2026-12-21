@@ -39,6 +39,7 @@ UNAUTHENTICATED_GETS = [
     "/api/shield/health",
     "/api/shield/dashboard-summary",
     "/api/shield/devices",
+    "/api/shield/agents",
     "/api/shield/enforcement-outcomes",
     "/api/shield/detection-quality",
     "/cortex-api/api/status",
@@ -158,4 +159,55 @@ async def test_shield_tenant_fail_closed_and_not_caller_selected(
     )
     assert resp.status_code == 403
     resp = await client.get("/api/shield/enforcement-outcomes", params={"tenant_id": "x"}, headers=headers)
+    assert resp.status_code == 403
+
+
+async def test_account_fleet_bridge_proxies_with_a_pinned_tenant(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = await _register(client, "fleet@example.com")
+    monkeypatch.setattr(settings, "shield_tenant_id", "configured-tenant")
+
+    # Unconfigured proxy fails closed; no hidden default backend.
+    monkeypatch.setattr(settings, "shield_backend_url", "")
+    monkeypatch.setattr(settings, "shield_admin_token", "")
+    resp = await client.get("/api/shield/agents", headers=headers)
+    assert resp.status_code == 503
+
+    captured: dict = {}
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self) -> dict:
+            return {"tenant_id": "configured-tenant", "agents": []}
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs) -> None:
+            captured["client_kwargs"] = kwargs
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc) -> bool:
+            return False
+
+        async def get(self, url, params=None, headers=None):
+            captured.update(url=url, params=params, headers=headers)
+            return FakeResponse()
+
+    import app.oracle_routes as oracle_routes
+
+    monkeypatch.setattr(oracle_routes, "http_client_factory", FakeClient)
+    monkeypatch.setattr(settings, "shield_backend_url", "https://shield.example/")
+    monkeypatch.setattr(settings, "shield_admin_token", "admin-secret")
+
+    resp = await client.get("/api/shield/agents", headers=headers)
+    assert resp.status_code == 200
+    assert captured["url"] == "https://shield.example/api/shield/agents"
+    assert captured["params"] == {"tenant_id": "configured-tenant"}
+    assert captured["headers"]["Authorization"] == "Bearer admin-secret"
+
+    # Tenant scope is not caller-selected.
+    resp = await client.get("/api/shield/agents", params={"tenant_id": "other"}, headers=headers)
     assert resp.status_code == 403
