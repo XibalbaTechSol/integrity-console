@@ -87,8 +87,8 @@ class Settings(BaseSettings):
     supabase_jwt_audience: str = "authenticated"
 
     # --- Auth0 integration ---
-    auth0_domain: str = "dev-2acdt0dlqgi0pqcu.us.auth0.com"
-    auth0_client_id: str = "Yj3RdbTXctEWUQPYc2gLvQ7OTQkL5t6u"
+    auth0_domain: str = "dev-17fzdbemoh2eupfy.us.auth0.com"
+    auth0_client_id: str = "7uamhKbNtiFU8hJhXjkG21Lmp4g1j9rk"
     auth0_audience: str = ""
 
     # --- CORS ---
