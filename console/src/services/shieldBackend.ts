@@ -98,16 +98,19 @@ export const shieldBackend = {
         })
             .then(async r => ({ ...(await r.json().catch(() => ({ ok: false, service: 'shield' }))) as { ok: boolean; service: string }, httpStatus: r.status })),
 
-    // Admin read routes
-    dashboardSummary: (tenantId: string, token = SHIELD_BACKEND_TOKEN) =>
-        adminGet<ShieldDashboardSummary>('/api/shield/dashboard-summary', { tenant_id: tenantId }, token),
+    // Admin read routes. The tenant is optional on the fleet routes: the
+    // backend resolves it from deployment config, and a caller-selected tenant
+    // is rejected unless it matches. The console only sends one when an
+    // isolated dev tenant is explicitly configured.
+    dashboardSummary: (tenantId?: string, token = SHIELD_BACKEND_TOKEN) =>
+        adminGet<ShieldDashboardSummary>('/api/shield/dashboard-summary', tenantId ? { tenant_id: tenantId } : undefined, token),
     listDevices: (tenantId: string) =>
         adminGet<{ devices: ShieldDevice[] }>('/api/shield/devices', { tenant_id: tenantId }),
     // Account-scoped fleet projection (enrollment + fleet memberships for this
     // tenant, Oracle-enriched by DID). This is the roster source -- never the
     // Oracle's global /v1/agents directory.
-    agents: (tenantId: string, token = SHIELD_BACKEND_TOKEN) =>
-        adminGet<{ tenant_id: string; agents: ShieldFleetAgent[] }>('/api/shield/agents', { tenant_id: tenantId }, token),
+    agents: (tenantId?: string, token = SHIELD_BACKEND_TOKEN) =>
+        adminGet<{ tenant_id: string; agents: ShieldFleetAgent[] }>('/api/shield/agents', tenantId ? { tenant_id: tenantId } : undefined, token),
     agentBindings: (tenantId: string, deviceId: string) =>
         adminGet<{ bindings: ShieldAgentBinding[] }>(`/api/shield/devices/${encodeURIComponent(deviceId)}/agent-bindings`, { tenant_id: tenantId }),
     getDevice: (tenantId: string, deviceId: string) =>

@@ -67,12 +67,10 @@ export const SHIELD_BACKEND_TOKEN = devOnlyToken(import.meta.env.VITE_SHIELD_BAC
 // app with its own cookie-authenticated login; the dashboard never proxies their UI.
 export const SHIELD_UI_URL = secureServiceUrl(import.meta.env.VITE_SHIELD_UI_URL || (IS_HOSTED_USERAPI ? 'https://xibalba-shield.onrender.com' : 'https://localhost:9444'));
 export const CORTEX_UI_URL = secureServiceUrl(import.meta.env.VITE_CORTEX_UI_URL || (IS_HOSTED_USERAPI ? 'https://cortex-managed-pilot.onrender.com' : 'http://127.0.0.1:4174'));
-// Shield tenants are control-plane namespaces, not agent DIDs. Keep the mapping
-// deployment-configurable; falling back to the selected agent remains useful for
-// isolated demo tenants but must never be mistaken for production identity mapping.
-// No hardcoded tenant fallback: the backend serves only its configured
-// SHIELD_TENANT_ID and fails closed otherwise, so the console must be built
-// with the matching VITE_SHIELD_TENANT_ID for hosted deployments.
+// Shield tenants are control-plane namespaces, not agent DIDs. The backend
+// resolves its tenant from deployment config and rejects any other caller-
+// selected value, so this is an optional override for isolated dev tenants
+// only -- never a requirement, and never the selected agent's DID.
 export const SHIELD_TENANT_ID = import.meta.env.VITE_SHIELD_TENANT_ID || '';
 // Hosted bridge routes on the userapi require the HttpOnly session cookie;
 // the local Oracle/Shield daemons use permissive CORS, which is incompatible
