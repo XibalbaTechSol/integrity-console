@@ -211,8 +211,13 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
                     </div>
                     <div className="text-[11px] text-[#94A3B8] flex items-center space-x-1 mt-0.5">
                       <span className="inline-block w-1.5 h-1.5 rounded-none bg-[#10B981]"></span>
-                      <span className="font-mono">{agent.runtime}</span>
+                      <span className="font-mono">{agent.instanceLabel || agent.runtime}</span>
                     </div>
+                    {agent.identityConflict && (
+                      <div className="text-[11px] text-rose-300 font-mono mt-0.5">
+                        identity conflict: one DID claims multiple hosts
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -222,13 +227,20 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
                       ? 'bg-[#10B981]/10 text-[#10B981] border-[#10B981]/30'
                       : agent.status === 'active'
                       ? 'bg-[#3B82F6]/10 text-[#3B82F6] border-[#3B82F6]/30'
+                      : agent.status === 'quarantined'
+                      ? 'bg-rose-500/10 text-rose-300 border-rose-500/30'
                       : 'bg-[#64748B]/10 text-[#94A3B8] border-[#64748B]/30'
                   }`}>
-                    {agent.registrationStatus}
+                    {agent.livenessState || agent.registrationStatus}
                   </span>
                   <span className="text-[10px] font-mono text-[#64748B] mt-1">
                     {agent.oracleRegistered ? 'ORACLE-REGISTERED' : 'NOT IN ORACLE'}
                   </span>
+                  {agent.didClass && (
+                    <span className="text-[10px] font-mono text-[#64748B] mt-0.5">
+                      {agent.didClass === 'SubjectId' ? 'SUBJECT DID' : 'LEGACY KEY DID'}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -260,6 +272,23 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
                   <div className="text-white truncate text-[11px] select-all">
                     {agent.id}
                   </div>
+                  <div className="flex flex-wrap gap-1 mt-1.5">
+                    {agent.assertedBy && (
+                      <span className="text-[9px] font-mono uppercase px-1 py-0.5 bg-[#1E293B] text-[#A78BFA] border border-[#334155]">
+                        evidence: {agent.assertedBy}
+                      </span>
+                    )}
+                    {(agent.observedOn || []).map(surface => (
+                      <span key={surface} className="text-[9px] font-mono uppercase px-1 py-0.5 bg-[#1E293B] text-[#94A3B8] border border-[#334155]">
+                        {surface}
+                      </span>
+                    ))}
+                    {agent.synthetic && (
+                      <span className="text-[9px] font-mono uppercase px-1 py-0.5 bg-amber-500/10 text-amber-300 border border-amber-500/30">
+                        synthetic
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {agent.localPath && (
@@ -276,7 +305,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
               </div>
 
               {/* Metrics Ribbon */}
-              <div className="grid grid-cols-3 gap-2 mb-4 font-mono text-center">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4 font-mono text-center">
                 <div className="bg-[#0E141C] border border-[#1E2836] p-2">
                   <div className="text-[10px] text-[#64748B] uppercase">Registration</div>
                   <div className="text-sm font-bold text-[#10B981] mt-0.5 truncate" title={agent.membershipState || agent.registrationStatus}>
@@ -287,6 +316,12 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
                   <div className="text-[10px] text-[#64748B] uppercase">Scope</div>
                   <div className="text-sm font-bold text-[#4A9EFF] mt-0.5 truncate" title={agent.deploymentScope}>
                     {agent.deploymentScope}
+                  </div>
+                </div>
+                <div className="bg-[#0E141C] border border-[#1E2836] p-2">
+                  <div className="text-[10px] text-[#64748B] uppercase">Liveness</div>
+                  <div className="text-sm font-bold text-[#94A3B8] mt-0.5 truncate" title="Observed only; unknown means no observation">
+                    {agent.livenessState || 'unknown'}
                   </div>
                 </div>
                 <div className="bg-[#0E141C] border border-[#1E2836] p-2">

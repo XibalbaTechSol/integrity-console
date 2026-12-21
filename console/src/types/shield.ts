@@ -1,14 +1,31 @@
 /** One agent in GET /api/shield/agents -- the account-scoped fleet projection
- * (tenant enrollment + ontology FleetMembership snapshot, Oracle-enriched by DID). */
+ * (tenant enrollment + ontology FleetMembership snapshot, Oracle-enriched by DID).
+ * Mirrors shield/backend/fleet_projection.py's projected dict (ontology v0.6:
+ * subject / identity / principal / instance / evidence). */
+export interface ShieldReasoningScope {
+    tenants: string[];
+    hosts: string[];
+    surfaces: string[];
+    source: string;
+    derived: boolean;
+}
+
 export interface ShieldFleetAgent {
     agent_id: string;
     did: string;
     handle: string | null;
     name: string | null;
     display_name: string;
+    /** Product name bound to the host/device it actually runs on. */
+    instance_label: string;
+    /** One DID claiming two hosts is an identity defect (runsOn is functional). */
+    identity_conflict: boolean;
+    /** Present for SharedCloud only: the union of memberships it reasons over. */
+    reasoning_scope: ShieldReasoningScope | null;
     wallet_address: string | null;
     controller: string | null;
     oracle_registered: boolean;
+    seen_unregistered: boolean;
     registration_status: string;
     membership_state: string | null;
     deployment_scope: string;
@@ -21,6 +38,19 @@ export interface ShieldFleetAgent {
         last_seen_at: string | null;
     }>;
     hosts: Array<{ host: string; host_name: string | null }>;
+    memory_scope: string | null;
+    enrolled_at: string | null;
+    last_seen_at: string | null;
+    /** SubjectId (durable) or LegacyKeyId (non-rotatable key pointer). */
+    did_class: string | null;
+    /** Evidence that produced this row, e.g. local-control-plane or shield-store. */
+    asserted_by: string | null;
+    observed_on: string[];
+    liveness_state: string | null;
+    harness: string | null;
+    agent_role: string | null;
+    available_agents: string[];
+    source: string;
     sources: string[];
     synthetic: boolean;
 }
