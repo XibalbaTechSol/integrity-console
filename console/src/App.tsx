@@ -32,8 +32,8 @@ function App() {
   return (
     <ErrorBoundary fallbackTitle="Integrity Console encounter error">
       <SettingsProvider>
-        <DashboardProvider>
-          <FleetProvider>
+        <FleetProvider>
+          <DashboardProvider>
           <Routes>
             <Route path="/" element={<LandingPage />} />
             <Route path="/auth" element={<AuthPage />} />
@@ -97,8 +97,8 @@ function App() {
               <Route path="/developer" element={<Navigate to="/dashboard" replace />} />
             </Route>
           </Routes>
-          </FleetProvider>
-        </DashboardProvider>
+          </DashboardProvider>
+        </FleetProvider>
       </SettingsProvider>
     </ErrorBoundary>
   );
