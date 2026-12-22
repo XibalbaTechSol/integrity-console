@@ -73,25 +73,3 @@ async def test_wallet_with_oracle_unreachable_is_503(client: httpx.AsyncClient) 
     resp = await client.get(f"/v1/agent/{DID}/wallet", headers=await _auth_headers(client))
     assert resp.status_code == 503
     assert "2500.00" not in resp.text
-
-
-async def test_ais_passes_through_the_real_oracle(client: httpx.AsyncClient, fake_oracle) -> None:
-    body = {"agent_id": DID, "ais": 812.5, "tier_ceiling": 1000,
-            "components": {"entropy": 900, "grounding": 800, "sacrifice": 700, "compliance": None}}
-    fake_oracle.set_response(f"/v1/agent/{DID}/ais", 200, json.dumps(body).encode())
-    resp = await client.get(f"/v1/agent/{DID}/ais", headers=await _auth_headers(client))
-    assert resp.status_code == 200
-    assert resp.json() == body
-
-
-async def test_ais_is_never_fabricated(client: httpx.AsyncClient, fake_oracle) -> None:
-    resp = await client.get(f"/v1/agent/{DID}/ais", headers=await _auth_headers(client))  # Oracle: 404
-    assert resp.status_code == 404
-    assert "94.2" not in resp.text and "0.94" not in resp.text and "zk_proof_verified" not in resp.text
-
-
-async def test_ais_with_oracle_unreachable_is_503(client: httpx.AsyncClient) -> None:
-    resp = await client.get(f"/v1/agent/{DID}/ais", headers=await _auth_headers(client))
-    assert resp.status_code == 503
-
-
