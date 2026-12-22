@@ -4,6 +4,7 @@ import { fetchDeviceAgents } from '../../services/deviceAgents';
 import { oracle, type ProvenanceEntryDto } from '../../services/oracle';
 import { bccMiddleware, type BccIntentAuditLog } from '../../services/bccMiddleware';
 import { EXPLORER_URL } from '../../constants';
+import { ViewToggle, useViewMode } from './ViewToggle';
 
 interface AnchorRow extends ProvenanceEntryDto { agentHandle: string }
 
@@ -26,6 +27,7 @@ export function AnchoredBehaviorViewer() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [agentCount, setAgentCount] = useState(0);
+  const [viewMode, setViewMode] = useViewMode('anchors-bcc', 'list');
 
   const loadData = useCallback(async () => {
     setIsRefreshing(true);
@@ -91,6 +93,7 @@ export function AnchoredBehaviorViewer() {
           </button>
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <ViewToggle mode={viewMode} onChange={setViewMode} label="Anchors and BCC" />
           <input
             type="text" placeholder="Filter records or roots..." value={filterQuery}
             onChange={e => setFilterQuery(e.target.value)}
@@ -109,7 +112,29 @@ export function AnchoredBehaviorViewer() {
         </div>
       )}
 
-      {activeTab === 'anchors' ? (
+      {viewMode === 'cards' ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>
+          {activeTab === 'anchors' ? filteredAnchors.map(anchor => (
+            <div key={`${anchor.agent_id}:${anchor.leaf}:${anchor.tx_hash}`} style={{ background: '#0d1117', border: '1px solid #30363d', padding: '1rem', fontFamily: 'monospace', fontSize: '0.8rem', color: '#c9d1d9' }}>
+              <div style={{ color: '#00e5ff', fontWeight: 700 }}>@{anchor.agentHandle}</div>
+              <div style={{ color: '#8b949e', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', margin: '0.4rem 0' }} title={anchor.root}>Root {anchor.root}</div>
+              <div style={{ color: '#8b949e', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={anchor.leaf}>Leaf {anchor.leaf}</div>
+              <div style={{ color: '#8b949e' }}>{chicago(anchor.anchored_at)}</div>
+              {anchor.tx_hash ? <a href={`${EXPLORER_URL}/tx/${anchor.tx_hash}`} target="_blank" rel="noopener noreferrer" style={{ color: '#58a6ff' }}>Verify on explorer</a> : <span style={{ color: '#6e7681' }}>Pending</span>}
+            </div>
+          )) : filteredIntents.map(intent => (
+            <div key={intent.id} style={{ background: '#0d1117', border: '1px solid #30363d', padding: '1rem', fontFamily: 'monospace', fontSize: '0.8rem', color: '#c9d1d9' }}>
+              <div style={{ color: intent.authorized ? '#34d399' : '#f87171', fontWeight: 700 }}>{intent.authorized ? 'ALLOWED' : 'BLOCKED'} · {intent.agentLabel}</div>
+              <div style={{ margin: '0.4rem 0' }}>{intent.action}</div>
+              <div style={{ color: '#8b949e' }}>{intent.reason}</div>
+              <div style={{ color: '#8b949e' }}>{chicago(intent.timestamp)}</div>
+            </div>
+          ))}
+          {((activeTab === 'anchors' && filteredAnchors.length === 0) || (activeTab !== 'anchors' && filteredIntents.length === 0)) && !isRefreshing && (
+            <div style={{ color: '#8b949e', fontSize: '0.88rem' }}>No rows — nothing is sampled or simulated.</div>
+          )}
+        </div>
+      ) : activeTab === 'anchors' ? (
         <div style={{ background: '#0d1117', border: '1px solid #30363d', borderRadius: 0, overflowX: 'auto' }}>
           <div style={{
             display: 'grid', gridTemplateColumns: '150px 1.4fr 1.4fr 170px 110px', minWidth: 760,
