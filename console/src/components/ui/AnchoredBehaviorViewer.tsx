@@ -209,10 +209,10 @@ export function AnchoredBehaviorViewer() {
             </div>
           )) : filteredIntents.map(intent => (
             <div key={intent.id} style={{ background: '#0d1117', border: '1px solid #30363d', padding: '1rem', fontFamily: 'monospace', fontSize: '0.8rem', color: '#c9d1d9' }}>
-              <div style={{ color: intent.authorized ? '#34d399' : '#f87171', fontWeight: 700 }}>{intent.authorized ? 'ALLOWED' : 'BLOCKED'} · @{intent.agentHandle}</div>
+              <div style={{ color: intent.authorized ? '#34d399' : '#f87171', fontWeight: 700 }}>{intent.authorized ? 'ALLOWED' : 'BLOCKED'} · {intent.agentLabel}</div>
               <div style={{ color: '#58a6ff', margin: '0.4rem 0' }}>{intent.intentType}</div>
               <div>{intent.action}</div>
-              <div style={{ color: '#8b949e' }}>{intent.reason} · nonce #{intent.nonce}</div>
+              <div style={{ color: '#8b949e' }}>{intent.reason} · nonce {intent.nonce !== null ? `#${intent.nonce}` : 'not reported'}</div>
               <div style={{ color: '#8b949e' }}>{new Date(intent.timestamp).toLocaleString()}</div>
             </div>
           ))}
