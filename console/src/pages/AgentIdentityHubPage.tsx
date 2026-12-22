@@ -129,12 +129,10 @@ export function AgentIdentityHubPage() {
                 Base Sepolia ({BASE_SEPOLIA_CHAIN_ID}) · Ed25519 Pure
               </span>
             </div>
-            <h1 style={{ fontSize: '2.2rem', fontWeight: 800, margin: 0, letterSpacing: '-0.02em', color: '#f8fafc' }}>
-              Autonomous Agent Identity Architecture
-            </h1>
-            <p style={{ fontSize: '1rem', color: '#94a3b8', margin: '0.5rem 0 0 0', maxWidth: '820px', lineHeight: 1.6 }}>
-              Cryptographically verified autonomous agents across Antigravity, Claude Code, and Codex. Bound to on-chain Base Sepolia ERC-8004 public passports, isolated Ed25519 keypairs, and real-time BCC intent containment.
-            </p>
+            <div className="surface-intro">
+              <h2>Identity architecture</h2>
+              <p>Cryptographically verified agents bound to ERC-8004 passports, isolated Ed25519 keypairs and real-time BCC intent containment.</p>
+            </div>
           </div>
 
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>

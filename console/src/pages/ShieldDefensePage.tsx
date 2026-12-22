@@ -346,12 +346,10 @@ export function ShieldDefensePage() {
                 Port 8435 · eBPF Probes · OPA Policy Gate · A2A Mesh
               </span>
             </div>
-            <h1 style={{ fontSize: '2.2rem', fontWeight: 800, margin: 0, letterSpacing: '-0.02em', color: '#f8fafc' }}>
-              Autonomous Fleet Protection &amp; Policy Studio
-            </h1>
-            <p style={{ fontSize: '1rem', color: '#94a3b8', margin: '0.5rem 0 0 0', maxWidth: '820px', lineHeight: 1.6 }}>
-              Verifiable endpoint defense powered by the <code>shield.local</code> (Jev) and <code>shield.cloud</code> (Hermes) Agent0 pair. Features live policy pack authoring, eBPF execve &amp; socket containment, and cryptographic A2A consensus.
-            </p>
+            <div className="surface-intro">
+              <h2>Fleet protection &amp; policy</h2>
+              <p>Verifiable endpoint defense from the <code>shield.local</code> (Jev) and <code>shield.cloud</code> (Hermes) Agent0 pair: live policy authoring, eBPF containment and A2A consensus.</p>
+            </div>
           </div>
 
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>

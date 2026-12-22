@@ -19,7 +19,7 @@ export function AppHeader() {
   // appears nowhere in the navigation and on a route that redirects away.
   const tabTitles: Record<string, string> = Object.fromEntries([
     ...NAVIGATION_ITEMS.flatMap(item =>
-      [item.to, ...(item.aliases ?? [])].map(path => [path.slice(1), item.label] as const)),
+      [item.to, ...(item.aliases ?? [])].map(path => [path.slice(1), item.title] as const)),
     ['settings', 'Workspace settings'],
   ]);
 
@@ -28,8 +28,8 @@ export function AppHeader() {
   return (
     <header className="protocol-topbar">
       <div>
-        <span className="protocol-kicker">Integrity protocol backbone</span>
-        <h1>{tabTitles[routeTab] || 'Dashboard'}</h1>
+        <span className="protocol-kicker">Integrity Protocol</span>
+        <h1>{tabTitles[routeTab] || 'Command Center'}</h1>
       </div>
       <div className="protocol-top-actions">
         <label>Selected agent namespace

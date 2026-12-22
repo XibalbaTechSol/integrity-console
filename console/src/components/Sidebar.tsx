@@ -34,7 +34,7 @@ export function Sidebar() {
       <nav aria-label="Protocol navigation" tabIndex={0}>
         {nav.map(item => {
           const Icon = item.icon;
-          return <Link key={item.to} aria-label={item.label} className={isActive(item) ? 'active' : ''} to={item.to}><Icon size={17} /><span>{item.label}</span></Link>;
+          return <Link key={item.to} aria-label={item.title} title={item.title} className={isActive(item) ? 'active' : ''} to={item.to}><Icon size={17} /><span>{item.label}</span></Link>;
         })}
       </nav>
             <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column' }}>

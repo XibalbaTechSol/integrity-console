@@ -150,12 +150,10 @@ export function CortexMemoryPage() {
                 {cortexStudioEndpoint} · AIS Merkle Ledger · Zero-Inference Enclave
               </span>
             </div>
-            <h1 style={{ fontSize: '2.2rem', fontWeight: 800, margin: 0, letterSpacing: '-0.02em', color: '#f8fafc' }}>
-              Cognitive Neural Memory & Provenance
-            </h1>
-            <p style={{ fontSize: '1rem', color: '#94a3b8', margin: '0.5rem 0 0 0', maxWidth: '820px', lineHeight: 1.6 }}>
-              Deterministic cross-harness memory fabric spanning Antigravity, Claude Code, Hermes, and Shield. Anchored by cryptographic hash chains and 3D topological knowledge graphs.
-            </p>
+            <div className="surface-intro">
+              <h2>Memory fabric &amp; provenance</h2>
+              <p>Deterministic cross-harness memory anchored by cryptographic hash chains and a topological knowledge graph.</p>
+            </div>
           </div>
 
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>

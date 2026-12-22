@@ -285,11 +285,9 @@ export function AisPage() {
         }}
       >
 
-        <div style={{ marginBottom: '1rem' }}>
-          <h1 style={{ margin: '0 0 8px 0', fontSize: '2rem' }}>Intelligence & Alignment</h1>
-          <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
-            Transparent oversight into mathematical formulas driving the Agent Integrity Score (AIS) and multi-dimensional behavior tracking.
-          </p>
+        <div className="surface-intro">
+          <h2>Intelligence &amp; Alignment</h2>
+          <p>How the Agent Integrity Score (AIS) is computed, and how behaviour is tracked across dimensions.</p>
         </div>
 
         {/* ── Mathematical Definitions Section ──
