@@ -27,6 +27,7 @@ from app import db, oracle_client, oracle_routes
 from app.ontology_validation import (
     OntologyGuardUnavailable,
     validate_agent_registration,
+    validate_erc8004_binding,
 )
 from app.auth0_flow import (
     FLOW_COOKIE_NAME,
@@ -645,6 +646,17 @@ async def validate_agent_registration_payload(body: dict) -> dict:
     """
     try:
         return validate_agent_registration(body)
+    except OntologyGuardUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+
+
+@app.post("/erc8004-binding/validate")
+async def validate_erc8004_binding_payload(body: dict) -> dict:
+    """Validate an ERC-8004 passport credential against the v0.7 shape."""
+    try:
+        return validate_erc8004_binding(body)
     except OntologyGuardUnavailable as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)

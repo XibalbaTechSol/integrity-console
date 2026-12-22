@@ -61,24 +61,26 @@ export function AgentIdentityHubPage() {
   const [stakeRecord, setStakeRecord] = useState<Agent0Record | null>(null);
 
   const handleStakeDeviceAgent = (deviceAgent: DeviceAgentStatus) => {
+    const passport = deviceAgent.erc8004 || deviceAgent.erc8004Identities[0] || null;
     setStakeRecord({
       agentId: `device:${deviceAgent.handle}`,
-      tokenId: deviceAgent.handle === 'xibalba.agy' ? '10774' : '1',
-      chainId: BASE_SEPOLIA_CHAIN_ID,
+      tokenId: passport?.token_id || '',
+      chainId: passport?.chain_id || BASE_SEPOLIA_CHAIN_ID,
       name: deviceAgent.name,
       description: `${deviceAgent.deploymentScope} fleet agent · placement: ${deviceAgent.runtime} · sources: ${deviceAgent.sources.join(', ') || 'not reported'}`,
       image: null,
-      agentURI: '',
+      agentURI: passport?.registration_uri || '',
       // No fallback wallet: an agent with no controller reported must not be
       // staked under an invented address.
-      owner: deviceAgent.ethAddress || '',
-      walletAddress: deviceAgent.ethAddress || '',
+      owner: passport?.nft_owner || deviceAgent.ethAddress || '',
+      walletAddress: passport?.agent_wallet || deviceAgent.ethAddress || '',
       active: true,
       x402Support: false,
       services: [],
       registrations: [],
       trustModels: ['integrity-attestation'],
       integrityDid: deviceAgent.id,
+      bindingStatus: passport?.binding_state,
       isConfinedWallet: true,
     });
     setStakeOpen(true);

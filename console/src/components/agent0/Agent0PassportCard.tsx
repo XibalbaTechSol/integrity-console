@@ -126,10 +126,10 @@ export function Agent0PassportCard({
         {record.integrityDid && (
           <div>
             <span style={{ color: 'var(--text-secondary, #777)', display: 'block', fontSize: '0.75rem', marginBottom: '0.15rem' }}>
-              Integrity DID (RFC 8785 Proof)
+              Durable Subject DID (xb:Subject · {record.integrityDid.startsWith('did:integrity:agent:') ? 'SubjectId' : 'LegacyKeyId'})
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              <code style={{ fontFamily: 'monospace', color: '#10b981' }}>
+              <code style={{ fontFamily: 'monospace', color: record.integrityDid.startsWith('did:integrity:agent:') ? '#10b981' : '#f59e0b' }}>
                 {record.integrityDid.slice(0, 18)}…{record.integrityDid.slice(-6)}
               </code>
               <button
@@ -141,6 +141,34 @@ export function Agent0PassportCard({
                 {copiedKey === 'did' ? <Check size={13} color="#10b981" /> : <Copy size={13} />}
               </button>
             </div>
+          </div>
+        )}
+
+        <div>
+          <span style={{ color: 'var(--text-secondary, #777)', display: 'block', fontSize: '0.75rem', marginBottom: '0.15rem' }}>
+            ERC-8004 Credential (v0.7 · Chain {record.chainId})
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+            <code style={{ fontFamily: 'monospace', color: '#38bdf8' }}>Token #{record.tokenId}</code>
+            {record.bindingStatus && (
+              <span style={{
+                fontSize: '0.68rem', padding: '0.08rem 0.35rem',
+                border: '1px solid rgba(56,189,248,0.35)', color: '#cbd5e1',
+              }}>
+                {record.bindingStatus}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {record.owner && (
+          <div>
+            <span style={{ color: 'var(--text-secondary, #777)', display: 'block', fontSize: '0.75rem', marginBottom: '0.15rem' }}>
+              Token Custody (xb:nftOwner)
+            </span>
+            <code style={{ fontFamily: 'monospace', color: '#94a3b8' }}>
+              {record.owner.slice(0, 10)}…{record.owner.slice(-6)}
+            </code>
           </div>
         )}
 

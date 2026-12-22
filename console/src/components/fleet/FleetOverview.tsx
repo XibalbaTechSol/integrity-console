@@ -113,13 +113,37 @@ function FleetCard({
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <span style={{ color: '#64748b' }}>DID class:</span>
-          <span style={{ color: '#cbd5e1' }}>
+          <span style={{ color: agent.didClass === 'SubjectId' ? '#34d399' : agent.didClass === 'LegacyKeyId' ? '#fbbf24' : '#cbd5e1' }}>
             {agent.didClass === 'SubjectId'
-              ? 'subject (durable)'
+              ? 'SubjectId (durable)'
               : agent.didClass === 'LegacyKeyId'
-                ? 'legacy key (non-rotatable)'
+                ? 'LegacyKeyId (non-rotatable)'
                 : 'not reported'}
           </span>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+          <span style={{ color: '#64748b' }}>ERC-8004:</span>
+          {agent.erc8004Identities.length === 0 ? (
+            <span style={{ color: '#64748b' }}>none bound</span>
+          ) : (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', justifyContent: 'flex-end' }}>
+              {agent.erc8004Identities.map(cred => {
+                const color = cred.binding_state === 'BindingVerified' ? '#34d399' : cred.binding_state === 'BindingRevoked' ? '#fda4af' : '#fbbf24';
+                return (
+                  <a
+                    key={`${cred.registry}:${cred.chain_id}:${cred.token_id}`}
+                    href={cred.chain_id === 84532 ? `https://sepolia.basescan.org/token/${cred.registry}?a=${cred.token_id}` : undefined}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ fontFamily: 'monospace', fontSize: '0.72rem', color, textDecoration: 'none', border: `1px solid ${color}55`, padding: '0.05rem 0.35rem' }}
+                    title={`${cred.registry} · custody: ${cred.nft_owner || 'not reported'}`}
+                  >
+                    #{cred.token_id} · c{cred.chain_id} · {cred.binding_state.replace('Binding', '')}
+                  </a>
+                );
+              })}
+            </div>
+          )}
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <span style={{ color: '#64748b' }}>Liveness:</span>
@@ -195,22 +219,40 @@ export function FleetOverview({
   selectedAgent: Agent | null;
   onSelectAgent: (agent: Agent) => void;
 }) {
-  const { real, synthetic, loading, error } = useFleet();
+  const { real, synthetic, tenantId, ontologyVersion, loading, error } = useFleet();
+  const verifiedPassports = real.filter(a => a.erc8004Identities.some(c => c.binding_state === 'BindingVerified')).length;
+  const subjectCount = real.filter(a => a.didClass === 'SubjectId').length;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
         <div>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
             <Sparkles size={18} color="#00e5ff" /> Account Fleet
+            <span style={{ fontSize: '0.68rem', fontFamily: 'monospace', padding: '0.15rem 0.45rem', color: '#38bdf8', border: '1px solid rgba(56,189,248,0.35)', background: 'rgba(56,189,248,0.08)' }}>
+              ONTOLOGY v{ontologyVersion || '0.7.0'}
+            </span>
+            {tenantId && (
+              <span style={{ fontSize: '0.68rem', fontFamily: 'monospace', padding: '0.15rem 0.45rem', color: '#34d399', border: '1px solid rgba(52,211,153,0.35)', background: 'rgba(52,211,153,0.08)' }}>
+                {tenantId}
+              </span>
+            )}
           </h2>
           <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '0.25rem 0 0 0' }}>
             Projected from Shield enrollment and ontology fleet memberships for this tenant, enriched from the Oracle by DID.
           </p>
         </div>
-        <span style={{ fontSize: '0.75rem', color: '#38bdf8', background: 'rgba(56, 189, 248, 0.1)', padding: '0.25rem 0.6rem' }}>
-          {loading ? 'loading…' : `${real.length} agents`}
-        </span>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.75rem', color: '#34d399', background: 'rgba(52, 211, 153, 0.1)', padding: '0.25rem 0.6rem' }}>
+            {loading ? '…' : `${subjectCount} SubjectId`}
+          </span>
+          <span style={{ fontSize: '0.75rem', color: '#a78bfa', background: 'rgba(167, 139, 250, 0.1)', padding: '0.25rem 0.6rem' }}>
+            {loading ? '…' : `${verifiedPassports}/${real.length} ERC-8004 Verified`}
+          </span>
+          <span style={{ fontSize: '0.75rem', color: '#38bdf8', background: 'rgba(56, 189, 248, 0.1)', padding: '0.25rem 0.6rem' }}>
+            {loading ? 'loading…' : `${real.length} agents`}
+          </span>
+        </div>
       </div>
 
       {error && (

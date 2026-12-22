@@ -10,6 +10,21 @@ export interface ShieldReasoningScope {
     derived: boolean;
 }
 
+export interface ShieldErc8004Identity {
+    registry: string;
+    chain_id: number;
+    token_id: string;
+    binding_state: 'BindingVerified' | 'BindingPending' | 'BindingRevoked' | string;
+    binding_status?: string | null;
+    verified_at?: string | null;
+    last_checked_at?: string | null;
+    nft_owner?: string | null;
+    agent_wallet?: string | null;
+    registration_uri?: string | null;
+    registration_sha256?: string | null;
+    source?: string;
+}
+
 export interface ShieldFleetAgent {
     agent_id: string;
     did: string;
@@ -43,6 +58,12 @@ export interface ShieldFleetAgent {
     last_seen_at: string | null;
     /** SubjectId (durable) or LegacyKeyId (non-rotatable key pointer). */
     did_class: string | null;
+    /** Ontology version reported by the projection (e.g. "0.7.0"). */
+    ontology_version?: string;
+    /** ERC-8004 passport credentials bound to this subject (never filtered). */
+    erc8004_identities?: ShieldErc8004Identity[];
+    /** Primary ERC-8004 passport credential, or null when absent. */
+    erc8004?: ShieldErc8004Identity | null;
     /** Evidence that produced this row, e.g. local-control-plane or shield-store. */
     asserted_by: string | null;
     observed_on: string[];

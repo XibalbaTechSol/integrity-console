@@ -15,7 +15,7 @@ import {
   Activity,
   Wifi
 } from 'lucide-react';
-import { fetchDeviceAgents, DeviceAgentStatus } from '../../services/deviceAgents';
+import { fetchFleetProjection, DeviceAgentStatus } from '../../services/deviceAgents';
 import { shieldTelemetry, ShieldResourcesSnapshot, ShieldDaemonProbe } from '../../services/shieldTelemetry';
 
 interface DeviceAgentsRosterProps {
@@ -28,6 +28,8 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
   onViewAnchors
 }) => {
   const [agents, setAgents] = useState<DeviceAgentStatus[]>([]);
+  const [tenantId, setTenantId] = useState<string | null>(null);
+  const [ontologyVersion, setOntologyVersion] = useState<string>('0.7.0');
   const [loadError, setLoadError] = useState<string>('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [filterHarness, setFilterHarness] = useState<string>('all');
@@ -53,9 +55,14 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    fetchDeviceAgents()
-      .then(list => {
-        if (!cancelled) { setAgents(list); setLoadError(''); }
+    fetchFleetProjection()
+      .then(proj => {
+        if (!cancelled) {
+          setAgents(proj.agents);
+          setTenantId(proj.tenantId);
+          setOntologyVersion(proj.ontologyVersion || '0.7.0');
+          setLoadError('');
+        }
       })
       .catch(err => {
         if (!cancelled) setLoadError(String(err?.message || err));
@@ -75,8 +82,13 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
     shieldTelemetry.getResources().then(res => {
       if (res) setLiveResources(res);
     }).catch(() => undefined);
-    fetchDeviceAgents()
-      .then(list => { setAgents(list); setLoadError(''); })
+    fetchFleetProjection()
+      .then(proj => {
+        setAgents(proj.agents);
+        setTenantId(proj.tenantId);
+        setOntologyVersion(proj.ontologyVersion || '0.7.0');
+        setLoadError('');
+      })
       .catch(err => setLoadError(String(err?.message || err)))
       .finally(() => setIsRefreshing(false));
   };
@@ -102,6 +114,14 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
               <span className="px-1.5 py-0.5 text-[10px] font-mono bg-[#1E293B] text-[#94A3B8] border border-[#334155]">
                 {filteredAgents.length} AGENTS
               </span>
+              <span className="px-1.5 py-0.5 text-[10px] font-mono bg-[#0E2233] text-[#38BDF8] border border-[#0284C7]/50">
+                ONTOLOGY v{ontologyVersion}
+              </span>
+              {tenantId && (
+                <span className="px-1.5 py-0.5 text-[10px] font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
+                  {tenantId}
+                </span>
+              )}
             </div>
             <p className="text-xs text-[#94A3B8]">
               Agents associated with this account via Shield device enrollment and fleet memberships, enriched from the Oracle by DID. Shared cloud agents serve every enrolled tenant; dedicated locals run on one endpoint.
@@ -241,6 +261,28 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
                       {agent.didClass === 'SubjectId' ? 'SUBJECT DID' : 'LEGACY KEY DID'}
                     </span>
                   )}
+                  {agent.erc8004Identities.map(cred => {
+                    const colorCls = cred.binding_state === 'BindingVerified'
+                      ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                      : cred.binding_state === 'BindingRevoked'
+                        ? 'bg-rose-500/10 text-rose-300 border-rose-500/30'
+                        : 'bg-amber-500/10 text-amber-300 border-amber-500/30';
+                    const explorer = cred.chain_id === 84532
+                      ? `https://sepolia.basescan.org/token/${cred.registry}?a=${cred.token_id}`
+                      : undefined;
+                    return (
+                      <div key={`${cred.registry}:${cred.chain_id}:${cred.token_id}`} className={`text-[10px] font-mono px-1.5 py-0.5 border mt-1 ${colorCls}`}>
+                        {explorer ? (
+                          <a href={explorer} target="_blank" rel="noreferrer" className="hover:underline">
+                            ERC-8004 #{cred.token_id}
+                          </a>
+                        ) : (
+                          <span>ERC-8004 #{cred.token_id}</span>
+                        )}
+                        {' '}· c{cred.chain_id} · {cred.binding_state.replace('Binding', '')}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -329,6 +371,28 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
                   <div className="text-sm font-bold text-white mt-0.5 truncate" title={agent.lastSeen || 'Not reported'}>
                     {agent.lastSeen || 'Not reported'}
                   </div>
+                  {agent.erc8004Identities.map(cred => {
+                    const colorCls = cred.binding_state === 'BindingVerified'
+                      ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                      : cred.binding_state === 'BindingRevoked'
+                        ? 'bg-rose-500/10 text-rose-300 border-rose-500/30'
+                        : 'bg-amber-500/10 text-amber-300 border-amber-500/30';
+                    const explorer = cred.chain_id === 84532
+                      ? `https://sepolia.basescan.org/token/${cred.registry}?a=${cred.token_id}`
+                      : undefined;
+                    return (
+                      <div key={`${cred.registry}:${cred.chain_id}:${cred.token_id}`} className={`text-[10px] font-mono px-1.5 py-0.5 border mt-1 ${colorCls}`}>
+                        {explorer ? (
+                          <a href={explorer} target="_blank" rel="noreferrer" className="hover:underline">
+                            ERC-8004 #{cred.token_id}
+                          </a>
+                        ) : (
+                          <span>ERC-8004 #{cred.token_id}</span>
+                        )}
+                        {' '}· c{cred.chain_id} · {cred.binding_state.replace('Binding', '')}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
