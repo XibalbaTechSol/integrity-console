@@ -104,6 +104,22 @@ describe('toDeviceAgentStatus', () => {
   });
 });
 
+describe('Oracle enrichment mapping', () => {
+  it('carries Oracle tier and telemetry last-seen instead of not reported', () => {
+    const agent = toDeviceAgentStatus(row({
+      verification_tier: 1,
+      oracle_last_telemetry_at: '2026-12-22T10:23:24Z',
+      liveness_state: 'active (telemetry <15m)',
+    }));
+    expect(agent.verificationTier).toBe(1);
+    expect(agent.lastSeen).toBe('2026-12-22T10:23:24Z');
+    expect(agent.status).toBe('active');
+  });
+  it('stale telemetry is idle, never active', () => {
+    expect(toDeviceAgentStatus(row({ liveness_state: 'stale (no recent telemetry)' })).status).toBe('idle');
+  });
+});
+
 describe('fetchDeviceAgents', () => {
   it('resolves the fleet without a client-selected tenant', async () => {
     vi.mocked(shieldBackend.agents).mockResolvedValue({ tenant_id: 'server-resolved', agents: [] });

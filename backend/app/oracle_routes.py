@@ -18,6 +18,7 @@ caller selection; unset config fails closed.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import sqlite3
@@ -26,6 +27,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 from uuid import uuid4
 
 import asyncpg
@@ -696,6 +698,66 @@ async def shield_bridge_devices(
 http_client_factory = httpx.AsyncClient
 
 
+
+async def _enrich_fleet_from_oracle(payload: dict[str, Any], settings: Settings) -> dict[str, Any]:
+    """Fill tier/last-seen/liveness from the Oracle, the system of record.
+
+    Shield's projection knows enrollment/membership but does not carry the
+    Oracle verification tier or telemetry recency, so cards rendered
+    'not reported'/'unknown' for agents the Oracle knows well. Enrich by DID:
+    verification_tier from GET /v1/agents, last telemetry from
+    GET /v1/agent/{did}/telemetry (newest first). Fail-soft: any Oracle
+    failure leaves the projection row untouched rather than inventing data.
+    Liveness is derived only from observed telemetry age and labelled via
+    liveness_source so the UI never presents it as a heartbeat.
+    """
+    agents = payload.get("agents")
+    if not isinstance(agents, list) or not agents:
+        return payload
+    listing = await oracle_client.oracle_get("/v1/agents", settings)
+    by_did: dict[str, dict[str, Any]] = {}
+    if listing.status == 200 and isinstance(listing.body, list):
+        by_did = {str(r.get("id")): r for r in listing.body if isinstance(r, dict) and r.get("id")}
+
+    async def latest_telemetry(did: str) -> str | None:
+        res = await oracle_client.oracle_get(f"/v1/agent/{quote(did, safe='')}/telemetry", settings)
+        if res.status == 200 and isinstance(res.body, list) and res.body:
+            first = res.body[0]
+            if isinstance(first, dict):
+                return first.get("created_at")
+        return None
+
+    dids = [str(a.get("agent_id") or a.get("did") or "") for a in agents if isinstance(a, dict)]
+    seen = await asyncio.gather(*(latest_telemetry(d) for d in dids if d))
+    seen_by_did = dict(zip([d for d in dids if d], seen))
+    now = datetime.now(timezone.utc)
+    for agent in agents:
+        if not isinstance(agent, dict):
+            continue
+        did = str(agent.get("agent_id") or agent.get("did") or "")
+        record = by_did.get(did)
+        if record is not None:
+            if isinstance(record.get("verification_tier"), int):
+                agent["verification_tier"] = record["verification_tier"]
+            agent["oracle_registered"] = True
+        last = seen_by_did.get(did)
+        if last:
+            agent["oracle_last_telemetry_at"] = last
+            if not agent.get("last_seen_at"):
+                agent["last_seen_at"] = last
+            if not agent.get("liveness_state"):
+                try:
+                    age = now - datetime.fromisoformat(str(last).replace("Z", "+00:00"))
+                    agent["liveness_state"] = (
+                        "active (telemetry <15m)" if age <= timedelta(minutes=15)
+                        else "idle (telemetry <24h)" if age <= timedelta(hours=24)
+                        else "stale (no recent telemetry)"
+                    )
+                    agent["liveness_source"] = "oracle-telemetry"
+                except ValueError:
+                    pass
+    return payload
+
 @router.get("/api/shield/agents")
 async def shield_bridge_agents(
     tenant_id: str | None = Query(default=None),
@@ -731,7 +793,7 @@ async def shield_bridge_agents(
         raise HTTPException(status_code=502, detail="shield backend does not expose /api/shield/agents")
     if response.status_code >= 400:
         raise HTTPException(status_code=502, detail=f"shield backend returned {response.status_code}")
-    return response.json()
+    return await _enrich_fleet_from_oracle(response.json(), settings)
 
 
 @router.get("/api/shield/enforcement-outcomes")
