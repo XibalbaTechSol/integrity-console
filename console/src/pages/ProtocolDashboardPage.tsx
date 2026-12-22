@@ -340,7 +340,7 @@ export default function ProtocolDashboardPage() {
           padding: '20px',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
           <div>
             <h2 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <UsersRound size={18} style={{ color: '#38bdf8' }} /> Autonomous Agent Identity Mesh
@@ -394,7 +394,7 @@ export default function ProtocolDashboardPage() {
       <section
         style={{
           display: 'grid',
-          gridTemplateColumns: 'minmax(320px, 1fr) minmax(320px, 1fr)',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))',
           gap: '20px',
         }}
       >
@@ -653,6 +653,11 @@ export default function ProtocolDashboardPage() {
             </Link>
           </div>
         </div>
+      </section>
+
+      <section className="protocol-note" aria-label="Security boundary">
+        <ShieldCheck size={16} />
+        <span>This console exposes protocol evidence and wallet controls. It never renders private keys or treats AIS as authorization by itself.</span>
       </section>
     </div>
   );

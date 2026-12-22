@@ -95,7 +95,7 @@ export function AgentIdentityHubPage() {
   };
 
   return (
-    <div className="agent-identity-hub-page" style={{ padding: '2rem', maxWidth: '1360px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+    <div className="agent-identity-hub-page" style={{ padding: 'clamp(0.75rem, 4vw, 2rem)', width: '100%', boxSizing: 'border-box', maxWidth: '1360px', margin: '0 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2rem' }}>
       {/* Header Banner */}
       <div style={{
         background: 'linear-gradient(135deg, rgba(0, 229, 255, 0.08) 0%, rgba(99, 102, 241, 0.06) 100%)',

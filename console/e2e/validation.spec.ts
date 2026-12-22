@@ -41,11 +41,16 @@ async function collectPageEvidence(page: Page, info: TestInfo) {
     // Firefox reports a missing optional loopback Shield service as a CORS
     // console error. The request failure is retained below as evidence; it
     // must not turn an honest degraded-service state into a browser crash.
+    // Optional local daemons (Shield :8435/:8765, BCC :8000) are not part of a
+    // console-only validation run; a browser CORS rejection for them is a
+    // degraded-service observable, not an application error. Requests are
+    // still recorded as evidence in failedRequests below.
+    const optionalLocalDaemonCors = text.includes('blocked by CORS policy') && /localhost:(8000|8435|8765)\b/.test(text);
     const optionalShieldCors = text.includes('Cross-Origin Request Blocked') && text.includes('localhost:8765/api/shield/');
     // WebKit emits only this URL-less connection message for the same optional
     // Shield failure; the page-level error above carries the exact Shield URL.
     const optionalShieldConnection = text === 'Could not connect to localhost: Connection refused' && page.url().endsWith('/correlation');
-    if (message.type() === 'error' && !text.startsWith('Failed to load resource:') && !optionalShieldCors && !optionalShieldConnection) {
+    if (message.type() === 'error' && !text.startsWith('Failed to load resource:') && !optionalLocalDaemonCors && !optionalShieldCors && !optionalShieldConnection) {
       findings.push({ level: 'error', kind: 'console', message: message.text(), url: page.url() });
     }
   });
@@ -61,7 +66,11 @@ async function collectPageEvidence(page: Page, info: TestInfo) {
   page.on('response', response => {
     if (response.status() >= 500) {
       const optionalOracleRead = response.url().includes('/v1/agent/') && /\/(wallet|baas|contracts|stake)(\?|$)/.test(response.url());
-      findings.push({ level: optionalOracleRead ? 'warning' : 'error', kind: 'http-5xx', message: `${response.status()} ${response.url()}`, url: page.url() });
+      // Same-origin proxies for the optional local Shield/Cortex daemons answer
+      // 502 when those daemons are not running. The page must still render;
+      // that degraded state is evidence, not a critical application error.
+      const optionalLocalService = /\/(api\/shield|cortex-api)\//.test(response.url()) || /localhost:(8000|8435|8765)\b/.test(response.url());
+      findings.push({ level: optionalOracleRead || optionalLocalService ? 'warning' : 'error', kind: 'http-5xx', message: `${response.status()} ${response.url()}`, url: page.url() });
     }
     else if (response.status() >= 400 && ![401, 404].includes(response.status())) findings.push({ level: 'warning', kind: 'http-4xx', message: `${response.status()} ${response.url()}`, url: page.url() });
   });

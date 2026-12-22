@@ -4,7 +4,7 @@ import { Terminal, Shield, Brain, Cpu, Database, Activity, ExternalLink, ArrowRi
 
 const DocsPage: React.FC = () => {
   return (
-    <div className="card" style={{ padding: '3rem', maxWidth: '1100px', margin: '0 auto' }}>
+    <div className="card" style={{ padding: 'clamp(1rem, 5vw, 3rem)', maxWidth: '1100px', margin: '0 auto' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1rem' }}>
         <Terminal size={32} color="var(--accent)" />
         <h1 style={{ margin: 0, fontSize: '2.5rem' }}>Integrity Documentation</h1>

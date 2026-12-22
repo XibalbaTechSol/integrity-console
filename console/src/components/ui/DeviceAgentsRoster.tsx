@@ -87,7 +87,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
   });
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       {/* Top Bar Summary & Filter */}
       <div className="bg-[#121820] border border-[#232F3E] p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex items-center space-x-3">
@@ -109,7 +109,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           {liveResources && (
             <div className="hidden sm:flex items-center space-x-2 px-2.5 py-1 bg-[#0A0E13] border border-[#1E2836] font-mono text-xs">
               <span className="flex items-center space-x-1 text-[#10B981]">
@@ -130,10 +130,10 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
             </div>
           )}
 
-          <div className="flex border border-[#2D3D52] text-xs font-mono">
+          <div className="flex max-w-full overflow-x-auto border border-[#2D3D52] text-xs font-mono">
             <button
               onClick={() => setFilterHarness('all')}
-              className={`px-2.5 py-1.5 transition-colors ${
+              className={`px-1.5 sm:px-2.5 py-1.5 transition-colors ${
                 filterHarness === 'all' ? 'bg-[#1E2D40] text-white' : 'bg-[#0E1318] text-[#64748B] hover:text-[#94A3B8]'
               }`}
             >
@@ -141,7 +141,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
             </button>
             <button
               onClick={() => setFilterHarness('SharedCloud')}
-              className={`px-2.5 py-1.5 transition-colors border-l border-[#2D3D52] ${
+              className={`px-1.5 sm:px-2.5 py-1.5 transition-colors border-l border-[#2D3D52] ${
                 filterHarness === 'SharedCloud' ? 'bg-[#1E2D40] text-white' : 'bg-[#0E1318] text-[#64748B] hover:text-[#94A3B8]'
               }`}
             >
@@ -149,7 +149,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
             </button>
             <button
               onClick={() => setFilterHarness('DedicatedLocal')}
-              className={`px-2.5 py-1.5 transition-colors border-l border-[#2D3D52] ${
+              className={`px-1.5 sm:px-2.5 py-1.5 transition-colors border-l border-[#2D3D52] ${
                 filterHarness === 'DedicatedLocal' ? 'bg-[#1E2D40] text-white' : 'bg-[#0E1318] text-[#64748B] hover:text-[#94A3B8]'
               }`}
             >
@@ -157,7 +157,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
             </button>
             <button
               onClick={() => setFilterHarness('TenantSoftware')}
-              className={`px-2.5 py-1.5 transition-colors border-l border-[#2D3D52] ${
+              className={`px-1.5 sm:px-2.5 py-1.5 transition-colors border-l border-[#2D3D52] ${
                 filterHarness === 'TenantSoftware' ? 'bg-[#1E2D40] text-white' : 'bg-[#0E1318] text-[#64748B] hover:text-[#94A3B8]'
               }`}
             >

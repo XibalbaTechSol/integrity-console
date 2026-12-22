@@ -1457,3 +1457,8 @@ input[type=range]::-moz-range-track {
 .secondary-button:hover:not(:disabled) {
   background: rgba(255,255,255,0.05);
 }
+/* Long unbreakable tokens (hostnames, DIDs, keys) must wrap instead of
+   pushing the page wider than the viewport on narrow screens. */
+.card code, .card pre {
+  overflow-wrap: anywhere;
+}
