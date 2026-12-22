@@ -28,6 +28,9 @@ export interface DeviceAgentStatus {
   /** Unset when the projection's Oracle lookup does not report a tier. */
   verificationTier?: number;
   ethAddress?: string;
+  agentWallet?: string;
+  passportOwner?: string;
+  controller?: string;
   currentAis?: number;
   anchoredRootsCount?: number;
   intentsEvaluated?: number;
@@ -110,6 +113,8 @@ export function toDeviceAgentStatus(a: ShieldFleetAgent): DeviceAgentStatus {
         : liveness.startsWith('idle') || liveness.startsWith('stale') ? 'idle'
           : liveness.startsWith('quarantined') ? 'quarantined'
             : 'unknown';
+  const creds = Array.isArray(a.erc8004_identities) ? a.erc8004_identities : (a.erc8004 ? [a.erc8004] : []);
+  const primaryCred = creds.find(c => c.binding_state === 'BindingVerified') || creds[0] || null;
   const harness = a.harness
     ? (HARNESS_LABELS[a.harness] || a.harness.replace(/Harness$/, '').toLowerCase())
     : 'not reported';
@@ -129,7 +134,10 @@ export function toDeviceAgentStatus(a: ShieldFleetAgent): DeviceAgentStatus {
     lastSeen: seen.length ? seen[seen.length - 1] : null,
     ed25519Fingerprint: a.agent_id,
     verificationTier: typeof a.verification_tier === 'number' ? a.verification_tier : undefined,
-    ethAddress: a.controller || a.wallet_address || undefined,
+    agentWallet: a.wallet_address || primaryCred?.agent_wallet || undefined,
+    passportOwner: primaryCred?.nft_owner || undefined,
+    controller: a.controller || undefined,
+    ethAddress: a.wallet_address || primaryCred?.agent_wallet || primaryCred?.nft_owner || a.controller || undefined,
     registrationStatus: a.registration_status,
     membershipState: a.membership_state,
     oracleRegistered: Boolean(a.oracle_registered),
@@ -138,12 +146,8 @@ export function toDeviceAgentStatus(a: ShieldFleetAgent): DeviceAgentStatus {
     synthetic: Boolean(a.synthetic),
     didClass: a.did_class,
     ontologyVersion: a.ontology_version,
-    erc8004Identities: Array.isArray(a.erc8004_identities)
-      ? a.erc8004_identities
-      : (a.erc8004 ? [a.erc8004] : []),
-    erc8004: a.erc8004 || (Array.isArray(a.erc8004_identities)
-      ? (a.erc8004_identities.find(c => c.binding_state === 'BindingVerified') || a.erc8004_identities[0] || null)
-      : null),
+    erc8004Identities: creds,
+    erc8004: a.erc8004 || primaryCred,
     assertedBy: a.asserted_by,
     observedOn: a.observed_on || [],
     livenessState: a.liveness_state,
