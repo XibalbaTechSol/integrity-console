@@ -76,7 +76,11 @@ def _ensure_test_database() -> None:
         finally:
             await conn.close()
 
-    asyncio.run(_create())
+    try:
+        asyncio.run(_create())
+    except (OSError, asyncpg.PostgresError, Exception) as exc:
+        # PostgreSQL is not running locally; integration tests requiring DB will fail or be skipped
+        pass
 
 
 _ensure_test_database()
