@@ -46,6 +46,7 @@ export function FleetEvidenceTable() {
                 <th style={{ padding: '0.6rem 0.75rem' }}>DID</th>
                 <th style={{ padding: '0.6rem 0.75rem' }}>Placement</th>
                 <th style={{ padding: '0.6rem 0.75rem' }}>DID class</th>
+                <th style={{ padding: '0.6rem 0.75rem' }}>ERC-8004 Passport</th>
                 <th style={{ padding: '0.6rem 0.75rem' }}>Registration</th>
                 <th style={{ padding: '0.6rem 0.75rem' }}>Liveness</th>
                 <th style={{ padding: '0.6rem 0.75rem' }}>Evidence</th>
@@ -68,6 +69,18 @@ export function FleetEvidenceTable() {
                   <td style={{ padding: '0.55rem 0.75rem' }}>
                     {agent.didClass === 'SubjectId' ? 'SubjectId' : agent.didClass === 'LegacyKeyId' ? 'LegacyKeyId' : 'not reported'}
                   </td>
+                  <td style={{ padding: '0.55rem 0.75rem', fontFamily: 'monospace', fontSize: '0.72rem' }}>
+                    {agent.erc8004Identities.length === 0 ? (
+                      <span style={{ color: '#64748b' }}>none</span>
+                    ) : agent.erc8004Identities.map(c => {
+                      const color = c.binding_state === 'BindingVerified' ? '#34d399' : c.binding_state === 'BindingRevoked' ? '#fda4af' : '#fbbf24';
+                      return (
+                        <div key={`${c.registry}:${c.chain_id}:${c.token_id}`} style={{ color }}>
+                          #{c.token_id} · c{c.chain_id} ({c.binding_state.replace('Binding', '')})
+                        </div>
+                      );
+                    })}
+                  </td>
                   <td style={{ padding: '0.55rem 0.75rem' }}>
                     {agent.registrationStatus}
                     <div style={{ color: agent.oracleRegistered ? '#34d399' : '#64748b', fontSize: '0.7rem' }}>
@@ -84,7 +97,7 @@ export function FleetEvidenceTable() {
               ))}
               {!loading && agents.length === 0 && (
                 <tr>
-                  <td colSpan={7} style={{ padding: '1rem 0.75rem', color: '#94a3b8' }}>
+                  <td colSpan={8} style={{ padding: '1rem 0.75rem', color: '#94a3b8' }}>
                     No memberships projected for this account.
                   </td>
                 </tr>

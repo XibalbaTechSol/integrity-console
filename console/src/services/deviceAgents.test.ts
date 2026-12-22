@@ -74,6 +74,34 @@ describe('toDeviceAgentStatus', () => {
     expect(toDeviceAgentStatus(row()).harness).toBe('daemon');
     expect(toDeviceAgentStatus(row({ harness: null })).harness).toBe('not reported');
   });
+
+  it('preserves v0.7 ERC-8004 passport credentials including revoked/pending without inventing token ids', () => {
+    const empty = toDeviceAgentStatus(row({ erc8004_identities: [], erc8004: null }));
+    expect(empty.erc8004Identities).toEqual([]);
+    expect(empty.erc8004).toBeNull();
+
+    const withCreds = toDeviceAgentStatus(row({
+      ontology_version: '0.7.0',
+      erc8004_identities: [
+        {
+          registry: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
+          chain_id: 84532,
+          token_id: '11428',
+          binding_state: 'BindingRevoked',
+        },
+        {
+          registry: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
+          chain_id: 84532,
+          token_id: '11429',
+          binding_state: 'BindingVerified',
+          verified_at: '2026-12-19T21:24:26Z',
+        },
+      ],
+    }));
+    expect(withCreds.erc8004Identities).toHaveLength(2);
+    expect(withCreds.erc8004?.token_id).toBe('11429');
+    expect(withCreds.ontologyVersion).toBe('0.7.0');
+  });
 });
 
 describe('fetchDeviceAgents', () => {

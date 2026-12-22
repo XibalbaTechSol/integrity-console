@@ -9,7 +9,7 @@
 import { ORACLE_URL, BCC_MIDDLEWARE_URL, SHIELD_TENANT_ID } from '../config';
 import { BASE_SEPOLIA_CHAIN_ID } from '../constants';
 import { shieldBackend } from './shieldBackend';
-import type { ShieldFleetAgent, ShieldReasoningScope } from '../types/shield';
+import type { ShieldErc8004Identity, ShieldFleetAgent, ShieldReasoningScope } from '../types/shield';
 
 export interface DeviceAgentStatus {
   id: string; // DID
@@ -40,8 +40,11 @@ export interface DeviceAgentStatus {
   sources: string[];
   /** True for demo/seed personas: shown separately, never as part of the fleet. */
   synthetic: boolean;
-  // v0.6 identity / evidence / observed-state axis:
+  // v0.6 / v0.7 identity / evidence / observed-state axis:
   didClass?: string | null;
+  ontologyVersion?: string;
+  erc8004Identities: ShieldErc8004Identity[];
+  erc8004?: ShieldErc8004Identity | null;
   assertedBy?: string | null;
   observedOn?: string[];
   livenessState?: string | null;
@@ -146,6 +149,13 @@ export function toDeviceAgentStatus(a: ShieldFleetAgent): DeviceAgentStatus {
     sources: a.sources || [],
     synthetic: Boolean(a.synthetic),
     didClass: a.did_class,
+    ontologyVersion: a.ontology_version,
+    erc8004Identities: Array.isArray(a.erc8004_identities)
+      ? a.erc8004_identities
+      : (a.erc8004 ? [a.erc8004] : []),
+    erc8004: a.erc8004 || (Array.isArray(a.erc8004_identities)
+      ? (a.erc8004_identities.find(c => c.binding_state === 'BindingVerified') || a.erc8004_identities[0] || null)
+      : null),
     assertedBy: a.asserted_by,
     observedOn: a.observed_on || [],
     livenessState: a.liveness_state,
@@ -166,10 +176,25 @@ export function toDeviceAgentStatus(a: ShieldFleetAgent): DeviceAgentStatus {
  * dev tenants. Throws only when the projection itself is unavailable, so the
  * UI can show an unavailable state instead of a silent empty roster.
  */
-export async function fetchDeviceAgents(): Promise<DeviceAgentStatus[]> {
+export interface FleetProjectionMeta {
+  tenantId: string | null;
+  ontologyVersion: string | null;
+  agents: DeviceAgentStatus[];
+}
+
+export async function fetchFleetProjection(): Promise<FleetProjectionMeta> {
   const res = await shieldBackend.agents(SHIELD_TENANT_ID || undefined);
   const list: ShieldFleetAgent[] = Array.isArray(res.agents) ? res.agents : [];
-  return list.map(toDeviceAgentStatus);
+  return {
+    tenantId: (res as { tenant_id?: string }).tenant_id || null,
+    ontologyVersion: (res as { ontology_version?: string }).ontology_version || null,
+    agents: list.map(toDeviceAgentStatus),
+  };
+}
+
+export async function fetchDeviceAgents(): Promise<DeviceAgentStatus[]> {
+  const proj = await fetchFleetProjection();
+  return proj.agents;
 }
 
 export async function runProtocolDoctor(): Promise<ProtocolDoctorCheck[]> {

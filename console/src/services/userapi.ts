@@ -196,6 +196,11 @@ export const userapi = {
             method: 'POST',
             body: JSON.stringify(payload),
         }),
+    validateErc8004Binding: (payload: Record<string, unknown>) =>
+        request<OntologyValidationResult>('/erc8004-binding/validate', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
     // Auth0 Universal Login is backend-mediated (authorization-code + PKCE):
     // the browser navigates to userapi, which redirects to Auth0 with the
     // google-oauth2/github connection pinned, then Auth0 returns to the

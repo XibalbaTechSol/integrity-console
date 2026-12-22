@@ -12,6 +12,7 @@ import pytest
 from app.ontology_validation import (
     OntologyGuardUnavailable,
     validate_agent_registration,
+    validate_erc8004_binding,
 )
 
 SUBJECT_DID = "did:integrity:agent:jjszoehypxtdwcye536ybwyzhy"
@@ -53,3 +54,42 @@ def test_tenant_is_required() -> None:
     result = _validate({"did": SUBJECT_DID, "display_name": "No Tenant"})
     assert result["conforms"] is False
     assert any(reason["path"].endswith("#withinTenant") for reason in result["reasons"])
+
+
+def _validate_erc8004(payload: dict) -> dict:
+    try:
+        return validate_erc8004_binding(payload)
+    except OntologyGuardUnavailable as exc:
+        pytest.skip(str(exc))
+
+
+def test_erc8004_verified_binding_conforms() -> None:
+    result = _validate_erc8004(
+        {
+            "subject_did": SUBJECT_DID,
+            "chain_id": 84532,
+            "identity_registry_address": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+            "agent_token_id": "11430",
+            "binding_status": "verified",
+            "verified_at": "2026-12-19T21:24:37Z",
+            "nft_owner_address": "0xa36b464bc67fbc22dbd4e2b1b355c838374a9026",
+            "registration_sha256": "c" * 64,
+        }
+    )
+    assert result["conforms"] is True
+    assert result["shape"] == "erc8004-binding"
+    assert result["ontology_version"] == "0.7.0"
+
+
+def test_erc8004_verified_without_timestamp_rejected() -> None:
+    result = _validate_erc8004(
+        {
+            "subject_did": SUBJECT_DID,
+            "chain_id": 84532,
+            "registry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+            "token_id": "11430",
+            "binding_state": "BindingVerified",
+        }
+    )
+    assert result["conforms"] is False
+    assert result["reasons"]
