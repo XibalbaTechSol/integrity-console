@@ -56,23 +56,23 @@ function formatSafeDate(val?: string | number | null, withTime = false): string 
 
 export const SHIELD_AGENT0_PAIR = {
   local: {
-    handle: 'shield.local',
+    handle: 'xibalba.shield',
     name: 'Shield Local Edge Containment Agent',
     role: 'Local Endpoint Sensor Probing & Sub-millisecond Process Containment',
     harness: 'Jev (Fast Edge Classification Model)',
-    did: 'did:integrity:68fed1331613937555a59398223e8e87520a87dd0305aac4fd7ecdc32a14a861',
-    scope: 'agent:shield.local',
+    did: '', // resolved from fleet roster; never hardcode a DID here
+    scope: 'agent:xibalba.shield',
     tier: 0,
     transport: 'eBPF Host Hook + Ed25519 A2A Uplink',
     responder: 'freeze_process / isolate_network',
   },
   cloud: {
-    handle: 'shield.cloud',
+    handle: 'xibalba.hermes',
     name: 'Shield Cloud Fleet Reasoning & Defense Agent',
     role: 'Multi-endpoint Threat Intelligence, Policy Authoring & Canary Distribution',
     harness: 'Hermes (Fleet Reasoning & Orchestration)',
-    did: 'did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4',
-    scope: 'agent:shield.cloud',
+    did: '', // guardian agent; DID shown on Identity page from Oracle
+    scope: 'agent:xibalba.hermes',
     tier: 1,
     transport: 'Ed25519 A2A Downlink + OPA Bundle Distribution',
     responder: 'global_canary_push / policy_rollback',
@@ -126,10 +126,11 @@ reason_code = "UNTRUSTED_PROCESS_EXEC" {
 `;
 
 export function ShieldDefensePage() {
-  const [tenantId] = useState('tenant-a');
+  const [tenantId] = useState<string | undefined>(undefined); // backend pins SHIELD_TENANT_ID; never caller-select
   const [activeTab, setActiveTab] = useState<'fleet' | 'policies' | 'telemetry' | 'bcc-gate'>('fleet');
   const [health, setHealth] = useState<{ ok: boolean; service?: string } | null>(null);
-  const [devices, setDevices] = useState<ShieldDevice[]>([]);
+  const [devices, setDevices] = useState<ShieldDevice[] | null>(null); // null = registry not loaded/failed, never render as 0
+  const [devicesError, setDevicesError] = useState<string | null>(null);
   const [exporterStatus, setExporterStatus] = useState<ShieldExporterStatus[]>([]);
   const [enforcements, setEnforcements] = useState<ShieldEnforcementOutcome[]>([]);
   const [detectionQuality, setDetectionQuality] = useState<ShieldDetectionQuality[]>([]);
@@ -187,15 +188,20 @@ export function ShieldDefensePage() {
       if (dRes.status === 'fulfilled') {
         const devList = dRes.value.devices || [];
         setDevices(devList);
+        setDevicesError(null);
         if (devList.length > 0) {
           // Fetch history for first device
           try {
-            const hist = await shieldBackend.getPolicyHistory(tenantId, devList[0].device_id);
+            const hist = await shieldBackend.getPolicyHistory(tenantId ?? 'configured', devList[0].device_id);
             setPolicyHistory(hist.history || []);
           } catch {
             // honest handling when unauthenticated
           }
         }
+      }
+      if (dRes.status === 'rejected') {
+        setDevices(null);
+        setDevicesError(dRes.reason instanceof Error ? dRes.reason.message : 'endpoint registry unavailable');
       }
       if (eRes.status === 'fulfilled') setExporterStatus(eRes.value.exporter_status || []);
       if (oRes.status === 'fulfilled') setEnforcements(oRes.value.enforcement_outcomes || []);
@@ -244,21 +250,21 @@ export function ShieldDefensePage() {
     setSavingPolicy(true);
     setDeployFeedback(null);
     try {
-      const activeDeviceId = devices[0]?.device_id || '*';
+      const activeDeviceId = devices?.[0]?.device_id || '*';
       const policyPayload = {
         version: `1.2.${Date.now().toString().slice(-4)}`,
         format: editorMode === 'rego' ? 'rego' : 'json',
         raw: policyCode,
         updated_at: new Date().toISOString(),
       };
-      const res = await shieldBackend.putPolicyDoc(tenantId, activeDeviceId, policyPayload);
+      const res = await shieldBackend.putPolicyDoc(tenantId ?? 'configured', activeDeviceId, policyPayload);
       setDeployFeedback({
         type: 'success',
         message: `Policy deployed successfully! Version ${res.policy_version} (Hash: ${res.policy_hash.slice(0, 16)}… · ${res.rules} rules active).`,
       });
       // Refresh history
       try {
-        const hist = await shieldBackend.getPolicyHistory(tenantId, activeDeviceId);
+        const hist = await shieldBackend.getPolicyHistory(tenantId ?? 'configured', activeDeviceId);
         setPolicyHistory(hist.history || []);
       } catch {
         // ignore
@@ -277,8 +283,8 @@ export function ShieldDefensePage() {
     setSavingPolicy(true);
     setDeployFeedback(null);
     try {
-      const activeDeviceId = devices[0]?.device_id || '*';
-      const res = await shieldBackend.rollbackPolicy(tenantId, activeDeviceId, historyId);
+      const activeDeviceId = devices?.[0]?.device_id || '*';
+      const res = await shieldBackend.rollbackPolicy(tenantId ?? 'configured', activeDeviceId, historyId);
       setDeployFeedback({
         type: 'success',
         message: `Rolled back to revision #${historyId} (Version: ${res.policy_version}).`,
@@ -350,7 +356,7 @@ export function ShieldDefensePage() {
               Autonomous Fleet Protection &amp; Policy Studio
             </h1>
             <p style={{ fontSize: '1rem', color: '#94a3b8', margin: '0.5rem 0 0 0', maxWidth: '820px', lineHeight: 1.6 }}>
-              Verifiable endpoint defense powered by the <code>shield.local</code> (Jev) and <code>shield.cloud</code> (Hermes) Agent0 pair. Features live policy pack authoring, eBPF execve &amp; socket containment, and cryptographic A2A consensus.
+              Verifiable endpoint defense powered by the <code>xibalba.shield</code> local sensor and <code>xibalba.hermes</code> guardian. Features live policy pack authoring, eBPF execve &amp; socket containment, and cryptographic A2A consensus.
             </p>
           </div>
 
@@ -396,9 +402,14 @@ export function ShieldDefensePage() {
           <div>
             <span style={{ fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Protected Workstations</span>
             <div style={{ marginTop: '0.2rem' }}>
-              <strong style={{ color: '#34d399', fontSize: '0.92rem' }}>
-                {devices.length} Endpoint{devices.length === 1 ? '' : 's'} Active
+              <strong style={{ color: devices === null && !daemonProbe ? '#f87171' : '#34d399', fontSize: '0.92rem' }}>
+                {devices === null
+                  ? (daemonProbe?.status === 'online'
+                      ? `1 Local Endpoint Active (${daemonProbe.device_id}) · registry unavailable`
+                      : 'Endpoint Registry Unavailable')
+                  : `${Math.max(devices.length, daemonProbe?.status === 'online' ? 1 : 0)} Endpoint${Math.max(devices.length, daemonProbe?.status === 'online' ? 1 : 0) === 1 ? '' : 's'} Active${daemonProbe?.status === 'online' && devices.length === 0 ? ' (this workstation; not in registry snapshot)' : ''}`}
               </strong>
+              {devicesError && <div style={{ color: '#f87171', fontSize: '0.75rem' }}>{devicesError}</div>}
             </div>
           </div>
           <div>
@@ -508,7 +519,7 @@ export function ShieldDefensePage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
           {/* Agent0 Pair Cards */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(440px, 1fr))', gap: '1.25rem' }}>
-            {/* shield.local card */}
+            {/* xibalba.shield card */}
             <div style={{
               background: 'rgba(15, 23, 42, 0.6)',
               border: '1px solid rgba(16, 185, 129, 0.25)',
@@ -540,7 +551,7 @@ export function ShieldDefensePage() {
                   </div>
                 </div>
                 <span style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399', fontSize: '0.72rem', fontWeight: 700, padding: '0.2rem 0.6rem', borderRadius: 0 }}>
-                  EDGE DAEMON · TIER 0
+                  EDGE DAEMON
                 </span>
               </div>
 
@@ -552,7 +563,7 @@ export function ShieldDefensePage() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ color: '#64748b' }}>Ed25519 DID:</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <code style={{ color: '#38bdf8', fontFamily: 'monospace' }}>did:integrity:68fed133…32a14a861</code>
+                    <code style={{ color: '#38bdf8', fontFamily: 'monospace' }}>see Identity page (Oracle)</code>
                     <button
                       onClick={() => copyToClipboard(SHIELD_AGENT0_PAIR.local.did, 'sl-did')}
                       style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', padding: 0 }}
@@ -576,7 +587,7 @@ export function ShieldDefensePage() {
               </div>
             </div>
 
-            {/* shield.cloud card */}
+            {/* xibalba.hermes card */}
             <div style={{
               background: 'rgba(15, 23, 42, 0.6)',
               border: '1px solid rgba(6, 182, 212, 0.25)',
@@ -608,7 +619,7 @@ export function ShieldDefensePage() {
                   </div>
                 </div>
                 <span style={{ background: 'rgba(6, 182, 212, 0.15)', color: '#38bdf8', fontSize: '0.72rem', fontWeight: 700, padding: '0.2rem 0.6rem', borderRadius: 0 }}>
-                  FLEET COORDINATOR · TIER 1
+                  GUARDIAN
                 </span>
               </div>
 
@@ -620,7 +631,7 @@ export function ShieldDefensePage() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ color: '#64748b' }}>Ed25519 DID:</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <code style={{ color: '#38bdf8', fontFamily: 'monospace' }}>did:integrity:2ea17967…651f6bc4</code>
+                    <code style={{ color: '#38bdf8', fontFamily: 'monospace' }}>see Identity page (Oracle)</code>
                     <button
                       onClick={() => copyToClipboard(SHIELD_AGENT0_PAIR.cloud.did, 'sc-did')}
                       style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', padding: 0 }}
@@ -670,7 +681,7 @@ export function ShieldDefensePage() {
                   Cryptographic Agent-to-Agent (A2A) Telemetry &amp; Policy Interlock
                 </div>
                 <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                  <code>shield.local</code> (Jev) and <code>shield.cloud</code> (Hermes) communicate over mutually authenticated Ed25519 A2A envelopes with RFC 8785 canonical JSON validation.
+                  <code>xibalba.shield</code> and <code>xibalba.hermes</code> communicate over mutually authenticated Ed25519 A2A envelopes with RFC 8785 canonical JSON validation.
                 </div>
               </div>
             </div>
@@ -689,7 +700,7 @@ export function ShieldDefensePage() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h3 style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <Server size={17} color="#34d399" /> Enrolled Fleet Workstations ({devices.length})
+                <Server size={17} color="#34d399" /> Enrolled Fleet Workstations ({devices === null ? 'registry unavailable' : devices.length})
               </h3>
             </div>
 
@@ -697,9 +708,17 @@ export function ShieldDefensePage() {
               <div style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>
                 <RefreshCw size={20} className="spin" />
               </div>
+            ) : devices === null ? (
+              <div style={{ padding: '2.5rem', textAlign: 'center', color: '#f87171', background: 'rgba(15, 23, 42, 0.4)', borderRadius: 0, border: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                Endpoint registry unavailable{devicesError ? `: ${devicesError}` : ''}. This is not a count of zero.
+                {daemonProbe?.status === 'online' && <> Local daemon on this workstation is online ({daemonProbe.device_id}, {daemonProbe.enforcement_mode}).</>}
+              </div>
             ) : devices.length === 0 ? (
               <div style={{ padding: '2.5rem', textAlign: 'center', color: '#64748b', background: 'rgba(15, 23, 42, 0.4)', borderRadius: 0, border: '1px solid rgba(255, 255, 255, 0.05)' }}>
-                No devices currently enrolled under tenant <code>{tenantId}</code>.
+                No devices in the registry snapshot for this deployment.
+                {daemonProbe?.status === 'online'
+                  ? <> The local Shield daemon on this workstation is online ({daemonProbe.device_id}, {daemonProbe.enforcement_mode}) but has not enrolled into / synced to the registry snapshot yet.</>
+                  : <> No local Shield daemon answered on 127.0.0.1:8788 from this browser either.</>}
               </div>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '1rem' }}>
@@ -731,7 +750,7 @@ export function ShieldDefensePage() {
                         padding: '0.2rem 0.5rem',
                         borderRadius: 0
                       }}>
-                        {device.agent_label || 'shield.local'}
+                        {device.agent_label || 'xibalba.shield'}
                       </span>
                     </div>
 
@@ -828,7 +847,7 @@ export function ShieldDefensePage() {
               <div>
                 <span style={{ color: '#64748b', display: 'block', marginBottom: '0.2rem' }}>Author / Signer Key:</span>
                 <code style={{ color: '#38bdf8', fontSize: '0.75rem', wordBreak: 'break-all' }}>
-                  {policyManifest?.signer_key || 'did:integrity:2ea17967f7a65589d570ca7e800844701fb36e6aa7374243e8766de8651f6bc4 (shield.cloud)'}
+                  {policyManifest?.signer_key || 'signer not reported'}
                 </code>
               </div>
               <div>

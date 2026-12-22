@@ -104,8 +104,8 @@ export const shieldBackend = {
     // isolated dev tenant is explicitly configured.
     dashboardSummary: (tenantId?: string, token = SHIELD_BACKEND_TOKEN) =>
         adminGet<ShieldDashboardSummary>('/api/shield/dashboard-summary', tenantId ? { tenant_id: tenantId } : undefined, token),
-    listDevices: (tenantId: string) =>
-        adminGet<{ devices: ShieldDevice[] }>('/api/shield/devices', { tenant_id: tenantId }),
+    listDevices: (tenantId?: string) =>
+        adminGet<{ devices: ShieldDevice[] }>('/api/shield/devices', tenantId ? { tenant_id: tenantId } : undefined),
     // Account-scoped fleet projection (enrollment + fleet memberships for this
     // tenant, Oracle-enriched by DID). This is the roster source -- never the
     // Oracle's global /v1/agents directory.
@@ -115,21 +115,21 @@ export const shieldBackend = {
         adminGet<{ bindings: ShieldAgentBinding[] }>(`/api/shield/devices/${encodeURIComponent(deviceId)}/agent-bindings`, { tenant_id: tenantId }),
     getDevice: (tenantId: string, deviceId: string) =>
         adminGet<ShieldDevice>(`/api/shield/devices/${encodeURIComponent(deviceId)}`, { tenant_id: tenantId }),
-    exporterStatus: (tenantId: string) =>
-        adminGet<{ exporter_status: ShieldExporterStatus[] }>('/api/shield/exporter-status', { tenant_id: tenantId }),
+    exporterStatus: (tenantId?: string) =>
+        adminGet<{ exporter_status: ShieldExporterStatus[] }>('/api/shield/exporter-status', tenantId ? { tenant_id: tenantId } : undefined),
     integrations: (tenantId: string) =>
         adminGet<{ integrations: ShieldIntegration[] }>('/api/shield/integrations', { tenant_id: tenantId }),
     // Real per-device execution results (what actually happened when a decision's chosen
     // action was carried out) and Shield's own detection-rate/precision/FPR/containment-
     // latency scorecard -- both computed server-side from recorded decisions, not fabricated
     // demo metrics. Not previously wired into the dashboard.
-    enforcementOutcomes: (tenantId: string, deviceId?: string) =>
+    enforcementOutcomes: (tenantId?: string, deviceId?: string) =>
         adminGet<{ enforcement_outcomes: ShieldEnforcementOutcome[] }>(
             '/api/shield/enforcement-outcomes',
-            deviceId ? { tenant_id: tenantId, device_id: deviceId } : { tenant_id: tenantId },
+            deviceId ? { ...(tenantId ? { tenant_id: tenantId } : {}), device_id: deviceId } : (tenantId ? { tenant_id: tenantId } : undefined),
         ),
-    detectionQuality: (tenantId: string) =>
-        adminGet<{ detection_quality: ShieldDetectionQuality[] }>('/api/shield/detection-quality', { tenant_id: tenantId }),
+    detectionQuality: (tenantId?: string) =>
+        adminGet<{ detection_quality: ShieldDetectionQuality[] }>('/api/shield/detection-quality', tenantId ? { tenant_id: tenantId } : undefined),
 
     // Admin write routes
     enrollDevice: (payload: { tenant_id: string; device_id: string; device_role?: string }, token?: string) =>
@@ -160,8 +160,8 @@ export const shieldBackend = {
     getPolicyPack: () =>
         adminGet<ShieldPolicyPackManifest>('/api/shield/nurse-rachel/policy-pack'),
 
-    getOpaPolicies: (tenantId: string) =>
-        adminGet<ShieldOpaStatus>('/api/shield/opa/policies', { tenant_id: tenantId }),
+    getOpaPolicies: (tenantId?: string) =>
+        adminGet<ShieldOpaStatus>('/api/shield/opa/policies', tenantId ? { tenant_id: tenantId } : undefined),
 
     getPolicyDoc: (tenantId: string, deviceId: string) =>
         adminGet<Record<string, unknown>>(`/api/shield/policies/${encodeURIComponent(tenantId)}/${encodeURIComponent(deviceId)}`),
