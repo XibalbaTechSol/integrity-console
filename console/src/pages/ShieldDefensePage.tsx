@@ -45,6 +45,7 @@ import {
   type ShieldResourcesSnapshot,
 } from '../services/shieldTelemetry';
 import { bccMiddleware } from '../services/bccMiddleware';
+import { oracle, type AgentTelemetrySummaryDto, type AuditLogEntryDto, type TelemetryEventDetailDto } from '../services/oracle';
 
 // Canonical Agent0 Identities for Shield
 function formatSafeDate(val?: string | number | null, withTime = false): string {
@@ -52,6 +53,19 @@ function formatSafeDate(val?: string | number | null, withTime = false): string 
   const d = new Date(val);
   if (isNaN(d.getTime())) return String(val);
   return withTime ? d.toLocaleString() : d.toLocaleDateString();
+}
+
+export function validatePolicy(code: string, mode: 'rego' | 'json'): string | null {
+  if (!code.trim()) return 'Policy is empty — nothing to deploy.';
+  if (mode === 'json') {
+    try { JSON.parse(code); } catch (e) { return `Invalid JSON: ${e instanceof Error ? e.message : 'parse error'}`; }
+    return null;
+  }
+  if (!/^\s*package\s+shield\.policy\b/m.test(code)) return 'Rego must declare `package shield.policy` (entrypoint data.shield.policy).';
+  if (!/\bdefault\s+allow\b|\ballow\s*[:=]/.test(code)) return 'Rego must define an `allow` rule (default allow = false recommended).';
+  const opens = (code.match(/\{/g) || []).length, closes = (code.match(/\}/g) || []).length;
+  if (opens !== closes) return `Unbalanced braces (${opens} open / ${closes} close).`;
+  return null;
 }
 
 export const SHIELD_AGENT0_PAIR = {
@@ -146,6 +160,13 @@ export function ShieldDefensePage() {
   const [daemonPorts, setDaemonPorts] = useState<ShieldPortsSnapshot | null>(null);
   const [daemonResources, setDaemonResources] = useState<ShieldResourcesSnapshot | null>(null);
   const [recentDecisions, setRecentDecisions] = useState<any[]>([]);
+  const [agentTelemetry, setAgentTelemetry] = useState<AgentTelemetrySummaryDto[] | null>(null);
+  const [telemetryError, setTelemetryError] = useState<string | null>(null);
+  const [selectedTelemetryAgent, setSelectedTelemetryAgent] = useState<string | null>(null);
+  const [agentEvents, setAgentEvents] = useState<TelemetryEventDetailDto[]>([]);
+  const [containmentDecisions, setContainmentDecisions] = useState<AuditLogEntryDto[] | null>(null);
+  const [policyDeviceId, setPolicyDeviceId] = useState<string>('*');
+  const [policyDirty, setPolicyDirty] = useState(false);
   
   // Policy Editor State
   const [policyCode, setPolicyCode] = useState(DEFAULT_REGO_POLICY);
@@ -167,7 +188,7 @@ export function ShieldDefensePage() {
   const loadData = useCallback(async () => {
     try {
       setError(null);
-      const [hRes, dRes, eRes, oRes, qRes, aRes, pRes, opaRes, sumRes, probeRes, statusRes, postRes, portsRes, resSnap] = await Promise.allSettled([
+      const [hRes, dRes, eRes, oRes, qRes, aRes, pRes, opaRes, sumRes, probeRes, statusRes, postRes, portsRes, resSnap, telRes, auditRes] = await Promise.allSettled([
         shieldBackend.health(),
         shieldBackend.listDevices(tenantId),
         shieldBackend.exporterStatus(tenantId),
@@ -182,6 +203,8 @@ export function ShieldDefensePage() {
         shieldTelemetry.getPosture(),
         shieldTelemetry.getPorts(),
         shieldTelemetry.getResources(),
+        oracle.getTelemetrySummary(),
+        oracle.getAuditLog(undefined, 100),
       ]);
 
       if (hRes.status === 'fulfilled') setHealth(hRes.value);
@@ -217,6 +240,9 @@ export function ShieldDefensePage() {
       if (postRes.status === 'fulfilled') setDaemonPosture(postRes.value);
       if (portsRes.status === 'fulfilled') setDaemonPorts(portsRes.value);
       if (resSnap.status === 'fulfilled') setDaemonResources(resSnap.value);
+      if (telRes.status === 'fulfilled') { setAgentTelemetry(telRes.value.agents || []); setTelemetryError(null); }
+      else setTelemetryError(telRes.reason instanceof Error ? telRes.reason.message : 'Oracle telemetry unavailable');
+      if (auditRes.status === 'fulfilled') setContainmentDecisions(auditRes.value || []);
     } catch (err) {
       console.warn('Shield fetch error:', err);
       setError(err instanceof Error ? err.message : 'Shield backend unreachable.');
@@ -230,6 +256,15 @@ export function ShieldDefensePage() {
     setLoading(true);
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (!selectedTelemetryAgent) { setAgentEvents([]); return; }
+    let cancelled = false;
+    oracle.getTelemetry(selectedTelemetryAgent)
+      .then(rows => { if (!cancelled) setAgentEvents(rows || []); })
+      .catch(() => { if (!cancelled) setAgentEvents([]); });
+    return () => { cancelled = true; };
+  }, [selectedTelemetryAgent]);
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -250,7 +285,9 @@ export function ShieldDefensePage() {
     setSavingPolicy(true);
     setDeployFeedback(null);
     try {
-      const activeDeviceId = devices?.[0]?.device_id || '*';
+      const activeDeviceId = policyDeviceId || '*';
+      const validationError = validatePolicy(policyCode, editorMode);
+      if (validationError) { setDeployFeedback({ type: 'error', message: validationError }); setSavingPolicy(false); return; }
       const policyPayload = {
         version: `1.2.${Date.now().toString().slice(-4)}`,
         format: editorMode === 'rego' ? 'rego' : 'json',
@@ -260,8 +297,9 @@ export function ShieldDefensePage() {
       const res = await shieldBackend.putPolicyDoc(tenantId ?? 'configured', activeDeviceId, policyPayload);
       setDeployFeedback({
         type: 'success',
-        message: `Policy deployed successfully! Version ${res.policy_version} (Hash: ${res.policy_hash.slice(0, 16)}… · ${res.rules} rules active).`,
+        message: `Policy deployed to ${activeDeviceId === '*' ? 'all devices (tenant default)' : activeDeviceId}. Version ${res.policy_version} (Hash: ${res.policy_hash.slice(0, 16)}… · ${res.rules} rules active).`,
       });
+      setPolicyDirty(false);
       // Refresh history
       try {
         const hist = await shieldBackend.getPolicyHistory(tenantId ?? 'configured', activeDeviceId);
@@ -283,7 +321,7 @@ export function ShieldDefensePage() {
     setSavingPolicy(true);
     setDeployFeedback(null);
     try {
-      const activeDeviceId = devices?.[0]?.device_id || '*';
+      const activeDeviceId = policyDeviceId || '*';
       const res = await shieldBackend.rollbackPolicy(tenantId ?? 'configured', activeDeviceId, historyId);
       setDeployFeedback({
         type: 'success',
@@ -804,10 +842,10 @@ export function ShieldDefensePage() {
                   </span>
                 </div>
                 <h3 style={{ margin: 0, fontSize: '1.3rem', color: '#f8fafc', fontWeight: 800 }}>
-                  {policyManifest?.name || 'shield-core-sentinel-wi'}
+                  {policyManifest?.name || 'Policy pack unavailable'}
                 </h3>
                 <p style={{ margin: '0.25rem 0 0 0', color: '#94a3b8', fontSize: '0.85rem' }}>
-                  Version: <strong>{policyManifest?.version || '1.2.0'}</strong> · Format: <strong>{policyManifest?.pack_format || 'xibalba-pack/v1'}</strong> · Entrypoint: <code>{policyManifest?.entrypoint || 'data.shield.policy'}</code>
+                  Version: <strong>{policyManifest?.version || '—'}</strong> · Format: <strong>{policyManifest?.pack_format || '—'}</strong> · Entrypoint: <code>{policyManifest?.entrypoint || '—'}</code>{!policyManifest && ' · Shield backend did not return a manifest; nothing below is assumed.'}
                 </p>
               </div>
 
@@ -820,10 +858,10 @@ export function ShieldDefensePage() {
                   fontSize: '0.75rem',
                   fontWeight: 700
                 }}>
-                  CRYPTOGRAPHICALLY SIGNED
+                  {policyManifest ? 'CRYPTOGRAPHICALLY SIGNED' : 'MANIFEST UNAVAILABLE'}
                 </span>
                 <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                  Contract: {policyManifest?.decision_contract || 'v1.rego'}
+                  Contract: {policyManifest?.decision_contract || '—'}
                 </span>
               </div>
             </div>
@@ -841,19 +879,19 @@ export function ShieldDefensePage() {
               <div>
                 <span style={{ color: '#64748b', display: 'block', marginBottom: '0.2rem' }}>Pack Hash (SHA-256):</span>
                 <code style={{ color: '#34d399', fontSize: '0.75rem', wordBreak: 'break-all' }}>
-                  {policyManifest?.pack_hash || 'sha256:14356d16ce81227c36f80f2c8df6b4cc355a1a6ac5738031143ce13ded9a8799'}
+                  {policyManifest?.pack_hash || 'not reported'}
                 </code>
               </div>
               <div>
                 <span style={{ color: '#64748b', display: 'block', marginBottom: '0.2rem' }}>Author / Signer Key:</span>
                 <code style={{ color: '#38bdf8', fontSize: '0.75rem', wordBreak: 'break-all' }}>
-                  {policyManifest?.signer_key || 'signer not reported'}
+                  {policyManifest?.signer_key || 'not reported'}
                 </code>
               </div>
               <div>
                 <span style={{ color: '#64748b', display: 'block', marginBottom: '0.2rem' }}>Governed Event Classes:</span>
                 <span style={{ color: '#e2e8f0', fontWeight: 600 }}>
-                  {policyManifest?.event_classes?.join(', ') || 'sys_enter_execve, sys_enter_connect, process_spawn'}
+                  {policyManifest?.event_classes?.join(', ') || 'not reported'}
                 </span>
               </div>
             </div>
@@ -913,6 +951,11 @@ export function ShieldDefensePage() {
                   </button>
                 </div>
 
+                <select value={policyDeviceId} onChange={(e) => setPolicyDeviceId(e.target.value)} aria-label="Deploy target device"
+                  style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.1)', color: '#f8fafc', padding: '0.5rem', fontSize: '0.82rem' }}>
+                  <option value="*">All devices (tenant default)</option>
+                  {(devices || []).map(d => <option key={d.device_id} value={d.device_id}>{d.device_id}</option>)}
+                </select>
                 <button
                   onClick={handleDeployPolicy}
                   disabled={savingPolicy}
@@ -932,7 +975,7 @@ export function ShieldDefensePage() {
                   }}
                 >
                   <Save size={14} />
-                  {savingPolicy ? 'Deploying…' : 'Deploy Policy Pack'}
+                  {savingPolicy ? 'Deploying…' : policyDirty ? 'Deploy Policy Pack •' : 'Deploy Policy Pack'}
                 </button>
               </div>
             </div>
@@ -958,7 +1001,7 @@ export function ShieldDefensePage() {
             <div style={{ position: 'relative' }}>
               <textarea
                 value={policyCode}
-                onChange={(e) => setPolicyCode(e.target.value)}
+                onChange={(e) => { setPolicyCode(e.target.value); setPolicyDirty(true); }}
                 spellCheck={false}
                 style={{
                   width: '100%',
@@ -976,6 +1019,11 @@ export function ShieldDefensePage() {
                 }}
               />
             </div>
+            {(() => { const v = validatePolicy(policyCode, editorMode); return (
+              <div style={{ fontSize: '0.8rem', color: v ? '#f87171' : '#34d399' }}>
+                {v ? `⚠ ${v}` : '✓ Local validation passed (package/entrypoint/allow/braces). Server/OPA validation runs on deploy; a failed deploy changes nothing.'}
+                {policyDirty ? ' Unsaved changes.' : ''}
+              </div> ); })()}
           </div>
 
           {/* Policy Revision & Rollback Console */}
@@ -1067,7 +1115,7 @@ export function ShieldDefensePage() {
               <Play size={16} color="#34d399" /> Dry-Run Policy Evaluation Probe
             </h3>
             <p style={{ margin: 0, color: '#94a3b8', fontSize: '0.85rem' }}>
-              Simulate an incoming kernel trace event against the active policy pack without touching host processes.
+              Client-side preview only — this does not run OPA or the deployed pack. Deploy, then check Sensors & Telemetry / BCC decisions for real outcomes.
             </p>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', alignItems: 'flex-end' }}>
@@ -1204,110 +1252,92 @@ export function ShieldDefensePage() {
       {/* TAB 3: SENSORS & TELEMETRY */}
       {activeTab === 'telemetry' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
-          {/* Telemetry Sensor Overview */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
-            <div style={{
-              background: 'rgba(15, 23, 42, 0.6)',
-              border: '1px solid rgba(255, 255, 255, 0.08)',
-              borderRadius: 0,
-              padding: '1.5rem',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.75rem'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ color: '#f8fafc', fontSize: '1rem' }}>sys_enter_execve Sensor</strong>
-                <span style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399', fontSize: '0.72rem', fontWeight: 600, padding: '0.2rem 0.5rem', borderRadius: 0 }}>
-                  eBPF Hook Attached
-                </span>
-              </div>
-              <p style={{ margin: 0, color: '#94a3b8', fontSize: '0.82rem', lineHeight: 1.5 }}>
-                Hooks into raw kernel execve calls on host endpoints. Intercepts binary path, argv parameters, and calling PID with zero lost events.
-              </p>
-            </div>
-
-            <div style={{
-              background: 'rgba(15, 23, 42, 0.6)',
-              border: '1px solid rgba(255, 255, 255, 0.08)',
-              borderRadius: 0,
-              padding: '1.5rem',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.75rem'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ color: '#f8fafc', fontSize: '1rem' }}>sys_enter_connect Sensor</strong>
-                <span style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', fontSize: '0.72rem', fontWeight: 600, padding: '0.2rem 0.5rem', borderRadius: 0 }}>
-                  Socket Egress Guard
-                </span>
-              </div>
-              <p style={{ margin: 0, color: '#94a3b8', fontSize: '0.82rem', lineHeight: 1.5 }}>
-                Monitors outbound network connections from protected agent processes. Evaluates egress destinations against the clinical allowlist.
-              </p>
-            </div>
-          </div>
-
-          {/* Enforcements Feed */}
-          <div style={{
-            background: 'rgba(15, 23, 42, 0.6)',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
-            borderRadius: 0,
-            padding: '1.75rem',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '1rem'
-          }}>
+          {/* Agent Telemetry — Oracle signed ledger, per registered agent */}
+          <div style={{ background: 'rgba(15, 23, 42, 0.6)', border: '1px solid rgba(255, 255, 255, 0.08)', padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#f8fafc', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Zap size={16} color="#34d399" /> Real-time Containment Decisions &amp; Outcomes
+              <Activity size={16} color="#c084fc" /> Agent Telemetry (Oracle)
             </h3>
             <p style={{ margin: 0, color: '#94a3b8', fontSize: '0.85rem' }}>
-              Verified execution outcomes computed server-side from live kernel decisions.
+              Signed telemetry events and BCC allow/deny decisions per registered agent, straight from the Oracle ledger. Agents with no events show honest zeros. Click an agent for its latest events.
             </p>
-
-            {enforcements.length === 0 ? (
-              <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b', background: 'rgba(0,0,0,0.2)', borderRadius: 0 }}>
-                No containment violations recorded. All active agent processes are conforming strictly to policy boundaries.
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                {enforcements.map((outcome, idx) => (
-                  <div
-                    key={idx}
-                    style={{
-                      background: 'rgba(0,0,0,0.3)',
-                      borderRadius: 0,
-                      padding: '0.75rem 1rem',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      border: '1px solid rgba(255,255,255,0.05)'
-                    }}
-                  >
-                    <div>
-                      <strong style={{ color: '#f8fafc', fontSize: '0.88rem' }}>Event #{outcome.outcome.event_id}</strong>
-                      <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
-                        Action: <code>{outcome.outcome.action}</code> · Agent: {outcome.outcome.agent_id || 'unassigned'}
-                      </div>
-                      {Boolean(outcome.outcome.error) && (
-                        <div style={{ fontSize: '0.72rem', color: '#fca5a5', marginTop: '0.2rem', fontFamily: 'monospace' }}>
-                          {String(outcome.outcome.error)}
-                        </div>
-                      )}
-                    </div>
-                    <span style={{
-                      background: outcome.outcome.completed ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)',
-                      color: outcome.outcome.completed ? '#34d399' : '#f87171',
-                      fontSize: '0.75rem',
-                      padding: '0.2rem 0.5rem',
-                      borderRadius: 0,
-                      fontWeight: 600
-                    }}>
-                      {outcome.outcome.completed ? 'CONTAINED' : 'BLOCKED / FAIL-CLOSED'}
-                    </span>
-                  </div>
-                ))}
+            {telemetryError && <div style={{ color: '#f87171', fontSize: '0.85rem' }}>Telemetry unavailable: {telemetryError}</div>}
+            {agentTelemetry === null && !telemetryError && <div style={{ color: '#64748b', fontSize: '0.85rem' }}>Loading agent telemetry…</div>}
+            {agentTelemetry !== null && agentTelemetry.length === 0 && <div style={{ color: '#64748b', fontSize: '0.85rem' }}>No registered agents in the Oracle roster.</div>}
+            {agentTelemetry !== null && agentTelemetry.length > 0 && (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', color: '#e2e8f0' }}>
+                  <thead><tr style={{ color: '#64748b', textAlign: 'left' }}>
+                    <th style={{ padding: '0.4rem' }}>Agent</th><th>Events</th><th>Flagged</th><th>ZK-verified</th><th>Allow</th><th>Deny</th><th>Last event</th><th>Last decision</th>
+                  </tr></thead>
+                  <tbody>
+                    {agentTelemetry.map(a => (
+                      <tr key={a.agent_id} onClick={() => setSelectedTelemetryAgent(selectedTelemetryAgent === a.agent_id ? null : a.agent_id)}
+                        style={{ cursor: 'pointer', borderTop: '1px solid rgba(255,255,255,0.06)', background: selectedTelemetryAgent === a.agent_id ? 'rgba(192,132,252,0.08)' : 'transparent' }}>
+                        <td style={{ padding: '0.5rem 0.4rem' }}><strong>{a.handle || a.agent_id.slice(0, 24)}</strong></td>
+                        <td>{a.event_count}</td><td style={{ color: a.flagged_count ? '#f87171' : undefined }}>{a.flagged_count}</td>
+                        <td>{a.zk_verified_count}</td><td>{a.allow_count}</td>
+                        <td style={{ color: a.deny_count ? '#fbbf24' : undefined }}>{a.deny_count}</td>
+                        <td>{a.last_event_at ? formatSafeDate(a.last_event_at, true) : 'never'}</td>
+                        <td>{a.last_decision_at ? formatSafeDate(a.last_decision_at, true) : 'never'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
+            {selectedTelemetryAgent && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                <strong style={{ color: '#f8fafc', fontSize: '0.88rem' }}>Latest events — {agentTelemetry?.find(a => a.agent_id === selectedTelemetryAgent)?.handle || selectedTelemetryAgent.slice(0, 24)}</strong>
+                {agentEvents.length === 0
+                  ? <span style={{ color: '#64748b', fontSize: '0.82rem' }}>No telemetry events recorded for this agent.</span>
+                  : agentEvents.slice(0, 15).map(ev => (
+                    <div key={ev.id} style={{ background: 'rgba(0,0,0,0.3)', padding: '0.55rem 0.8rem', fontSize: '0.78rem', color: '#cbd5e1', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      <span>nonce #{ev.nonce} · {ev.flagged ? '⚠ flagged' : 'clean'} · {ev.zk_verified ? 'zk-verified' : 'not zk-verified'}</span>
+                      <span style={{ color: '#64748b' }}>{formatSafeDate(ev.created_at, true)}</span>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+
+          {/* Containment decisions — BCC audit trail + Shield enforcement outcomes */}
+          <div style={{ background: 'rgba(15, 23, 42, 0.6)', border: '1px solid rgba(255, 255, 255, 0.08)', padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#f8fafc', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Zap size={16} color="#34d399" /> Containment Decisions &amp; Outcomes
+            </h3>
+            <p style={{ margin: 0, color: '#94a3b8', fontSize: '0.85rem' }}>
+              Real BCC allow/deny decisions from the Oracle audit trail, plus Shield enforcement outcomes when the endpoint snapshot reports them. Endpoint eBPF sensors (execve/connect) feed Shield on the workstation; they are not claimed attached here unless the daemon reports in below.
+            </p>
+            {containmentDecisions === null
+              ? <div style={{ color: '#64748b', fontSize: '0.85rem' }}>Audit trail unavailable — decisions cannot be shown (not the same as none occurring).</div>
+              : containmentDecisions.length === 0 && enforcements.length === 0
+                ? <div style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', background: 'rgba(0,0,0,0.2)' }}>No containment decisions recorded yet in the audit trail or enforcement snapshot.</div>
+                : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    {(containmentDecisions || []).slice(0, 25).map(d => (
+                      <div key={d.id} style={{ background: 'rgba(0,0,0,0.3)', padding: '0.7rem 1rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <div>
+                          <strong style={{ color: '#f8fafc', fontSize: '0.85rem' }}>{d.event_type}</strong>
+                          <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>{d.agent_id || 'unattributed'} · {d.detail || d.reason_code || d.source}</div>
+                        </div>
+                        <span style={{ color: /deny|block/i.test(d.decision) ? '#f87171' : '#34d399', fontWeight: 700, fontSize: '0.78rem' }}>
+                          {d.decision} · {formatSafeDate(d.created_at, true)}
+                        </span>
+                      </div>
+                    ))}
+                    {enforcements.map((outcome, idx) => (
+                      <div key={`enf-${idx}`} style={{ background: 'rgba(0,0,0,0.3)', padding: '0.7rem 1rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <div>
+                          <strong style={{ color: '#f8fafc', fontSize: '0.85rem' }}>Enforcement event #{outcome.outcome.event_id}</strong>
+                          <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Action: <code>{outcome.outcome.action}</code> · Agent: {outcome.outcome.agent_id || 'unassigned'}</div>
+                        </div>
+                        <span style={{ color: outcome.outcome.completed ? '#34d399' : '#f87171', fontWeight: 700, fontSize: '0.78rem' }}>
+                          {outcome.outcome.completed ? 'CONTAINED' : 'BLOCKED / FAIL-CLOSED'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
           </div>
 
           {/* Live Host Hardware Posture & Device Daemon Security */}
