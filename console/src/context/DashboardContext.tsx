@@ -1,9 +1,11 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { oracle, AgentSummary } from '../services/oracle';
 import { userapi, getToken, UserResponse } from '../services/userapi';
 import { BASE_SEPOLIA_CHAIN_ID } from '../constants';
 import { ALLOW_UNSCOPED_AGENT_DIRECTORY } from '../config';
 import { graphMemory } from '../services/graphMemory';
+import { useFleet } from './FleetContext';
+import { mergeFleetRoster, type RosterAgent } from '../services/agentRoster';
 
 // Some browser/embedding contexts (e.g. a sandboxed automation profile) throw on any
 // localStorage access rather than just returning null -- these calls run during initial
@@ -46,28 +48,7 @@ function writeSharedScope(agentId: string, storeId = ''): void {
   }
 }
 
-export interface Agent {
-  /** The agent's DID — historically named `eth_address` across this codebase (see
-   *  oracle.ts's resolveSovereignAgent comment); never use this as an on-chain
-   *  address, resolve the real SovereignAgent via oracle.resolveSovereignAgent(id). */
-  id: string;
-  eth_address: string;
-  controller?: string | null;
-  name?: string | null;
-  alias?: string | null;
-  verification_tier: number;
-  current_ais?: number;
-  tee_verified?: boolean;
-  /** Cortex's mounted-store namespace. A DID alone is not a unique memory authority. */
-  store_id?: string;
-  profile_id?: string;
-  store_access?: string;
-  writable?: boolean;
-  namespace_key?: string;
-  namespace_state?: 'cortex' | 'unavailable';
-  memory_count?: number | null;
-  verification_tier_known?: boolean;
-}
+export type Agent = RosterAgent;
 
 export interface ApiKey {
   id: string;
@@ -98,6 +79,8 @@ interface DashboardContextType {
   selectAgent: (agent: Agent) => void;
   agents: Agent[];
   agentsLoading: boolean;
+  /** Fleet-projection failure text; the roster is never silently empty. */
+  agentsError: string | null;
   layoutMode: 'sidebar' | 'header';
   setLayoutMode: (mode: 'sidebar' | 'header') => void;
   theme: 'dark' | 'light' | 'cyber';
@@ -176,8 +159,20 @@ const DashboardContext = createContext<DashboardContextType | undefined>(undefin
 export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeTrace, setActiveTrace] = useState<any>(null);
   const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null);
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [agentsLoading, setAgentsLoading] = useState(true);
+  // Single source roster: the account fleet projection decides which agents
+  // exist (same rows the Account Fleet cards render). Cortex/UserAPI rows
+  // below are enrichment only -- they attach a namespace to a fleet DID and
+  // can never add, remove, or duplicate a selector entry.
+  const fleet = useFleet();
+  const [enrichment, setEnrichment] = useState<Agent[]>([]);
+  const [enrichmentLoading, setEnrichmentLoading] = useState(true);
+  const [aisByDid, setAisByDid] = useState<Record<string, { current_ais: number; tee_verified: boolean }>>({});
+  const agents = useMemo(
+    () => mergeFleetRoster(fleet.real, enrichment).map(agent =>
+      aisByDid[agent.id] ? { ...agent, ...aisByDid[agent.id] } : agent),
+    [fleet.real, enrichment, aisByDid],
+  );
+  const agentsLoading = fleet.loading || enrichmentLoading;
   const sharedScope = sharedScopeFromUrl();
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(() => {
     if (sharedScope.agentId && sharedScope.storeId) return `${sharedScope.storeId}:${sharedScope.agentId}`;
@@ -185,7 +180,10 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   });
   // Derived from `agents` (not a separate copy) so per-agent enrichment — AIS, stake,
   // zk-boost — fetched below flows straight through to whatever holds the selection.
-  const selectedAgent = agents.find(a => (a.namespace_key || a.id) === selectedAgentId) || null;
+  // Selection is keyed by DID; a legacy stored namespace_key still resolves.
+  const selectedAgent = agents.find(a =>
+    a.id === selectedAgentId || a.namespace_key === selectedAgentId ||
+    (selectedAgentId?.endsWith(`:${a.id}`) ?? false)) || null;
   const [layoutMode, setLayoutMode] = useState<'sidebar' | 'header'>('sidebar');
   const [theme, setTheme] = useState<'dark' | 'light' | 'cyber'>('dark');
   const [fontFamily, setFontFamily] = useState<string>('Inter');
@@ -196,11 +194,13 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [stats, setStats] = useState<Stats | null>(null);
 
   const setSelectedAgent = useCallback((agent: Agent) => {
-    const key = agent.namespace_key || agent.id;
-    setSelectedAgentId(key);
-    safeLocalStorageSet(LAST_AGENT_KEY, key);
-    writeSharedScope(agent.id, agent.store_id || (agent.namespace_key?.startsWith(`${key.split(':')[0]}:`) ? key.split(':')[0] : ''));
-  }, []);
+    // Resolve against the roster so selecting from a fleet card (which knows
+    // no Cortex namespace) keeps the enriched namespace scope.
+    const resolved = agents.find(a => a.id === agent.id) || agent;
+    setSelectedAgentId(resolved.id);
+    safeLocalStorageSet(LAST_AGENT_KEY, resolved.id);
+    writeSharedScope(resolved.id, resolved.store_id || '');
+  }, [agents]);
 
   const addToast = useCallback((type: 'success' | 'error' | 'info', message: string) => {
     console.log(`[Toast ${type}] ${message}`);
@@ -244,14 +244,12 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // must never be treated as proof that the current principal controls an agent.
   useEffect(() => {
     let active = true;
-    setAgentsLoading(true);
+    setEnrichmentLoading(true);
     const load = async () => {
       try {
-        // Cortex is the authoritative namespace projection. Its authenticated HttpOnly
-        // session is shared through the same-origin /cortex-api proxy, so Dashboard can
-        // mirror the exact `{store_id, agent_id}` roster even when its separate UserAPI
-        // session has expired. UserAPI ownership still enriches the rows and remains the
-        // authorization boundary for Dashboard-only financial mutations.
+        // Cortex/UserAPI rows are enrichment for the fleet roster (namespace,
+        // memory count, tier), fetched through the same-origin /cortex-api
+        // proxy. They never decide which agents the selector shows.
         const cortexResult = await Promise.all([
           graphMemory.agents().catch(() => null),
           graphMemory.accountMe().catch(() => null),
@@ -272,8 +270,8 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         // sufficient evidence, and the extra identity probe caused Dashboard to discard
         // a valid Cortex roster when the two cookie paths were momentarily out of sync.
         const cortexAuthenticated = Array.isArray(cortex?.agents);
-        // Preserve every exact {store_id, agent_id} workspace from Cortex, including
-        // read-only stores. Never collapse by DID and never merge profile stores.
+        // Keep every Cortex workspace as an enrichment candidate;
+        // mergeFleetRoster picks one namespace per fleet DID (writable first).
         const scoped = (cortexAuthenticated ? (cortex?.agents || []) : [])
             .map(workspace => {
               const base = baseByDid.get(workspace.agent_id) || {
@@ -298,20 +296,13 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 namespace_state: 'cortex' as const,
               };
             });
-          const visible = scoped.length ? scoped : real;
-          const lastId = sharedScope.agentId && sharedScope.storeId ? `${sharedScope.storeId}:${sharedScope.agentId}` : safeLocalStorageGet(LAST_AGENT_KEY);
-          const restored = lastId && visible.find(a => a.namespace_key === lastId || (!a.namespace_key && a.id === lastId));
-          setAgents(visible);
-          setSelectedAgentId((restored || visible[0])?.namespace_key || (restored || visible[0])?.id || null);
+          setEnrichment(scoped.length ? scoped : real);
           return;
       } catch (err) {
-        console.warn('Agent scope unavailable; showing empty agent fleet', err);
-        if (active) {
-          setAgents([]);
-          setSelectedAgentId(null);
-        }
+        console.warn('Cortex/UserAPI enrichment unavailable; fleet roster still renders', err);
+        if (active) setEnrichment([]);
       } finally {
-        if (active) setAgentsLoading(false);
+        if (active) setEnrichmentLoading(false);
       }
     };
     void load();
@@ -323,6 +314,17 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, []);
 
+  useEffect(() => {
+    if (fleet.loading || agents.length === 0 || selectedAgent) return;
+    const lastId = sharedScope.agentId || safeLocalStorageGet(LAST_AGENT_KEY);
+    const restored = lastId
+      ? agents.find(a => a.id === lastId || a.namespace_key === lastId || lastId.endsWith(`:${a.id}`))
+      : undefined;
+    setSelectedAgentId((restored || agents[0]).id);
+    // sharedScope is read once at mount; agents/selectedAgent drive re-runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fleet.loading, agents, selectedAgent]);
+
   // Refresh the selected agent's live AIS once it's chosen, so downstream cards
   // (sidebar, header) show a real current score rather than the bare summary.
   useEffect(() => {
@@ -331,7 +333,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     oracle.getAis(selectedAgent.eth_address)
       .then(ais => {
         if (!active) return;
-        setAgents(prev => prev.map(a => (a.namespace_key || a.id) === (selectedAgent.namespace_key || selectedAgent.id) ? { ...a, current_ais: ais.ais, tee_verified: ais.zk_boost > 1 } : a));
+        setAisByDid(prev => ({ ...prev, [selectedAgent.id]: { current_ais: ais.ais, tee_verified: ais.zk_boost > 1 } }));
       })
       .catch(() => { /* agent may not have telemetry yet — leave current_ais unset */ });
     return () => { active = false; };
@@ -406,7 +408,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       activeTrace, setActiveTrace,
       selectedSpanId, setSelectedSpanId,
       selectedAgent, setSelectedAgent, selectAgent: setSelectedAgent,
-      agents, agentsLoading,
+      agents, agentsLoading, agentsError: fleet.error,
       layoutMode, setLayoutMode,
       theme, setTheme,
       fontFamily, setFontFamily,
