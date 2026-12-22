@@ -68,6 +68,11 @@ export interface ShieldFleetAgent {
     asserted_by: string | null;
     observed_on: string[];
     liveness_state: string | null;
+    /** Oracle verification tier, enriched server-side by DID; absent if Oracle unreachable. */
+    verification_tier?: number | null;
+    /** Newest Oracle telemetry timestamp for this DID, enriched server-side. */
+    oracle_last_telemetry_at?: string | null;
+    liveness_source?: string | null;
     harness: string | null;
     agent_role: string | null;
     available_agents: string[];

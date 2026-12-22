@@ -97,16 +97,16 @@ export function AgentIdentityHubPage() {
   };
 
   return (
-    <div className="agent-identity-hub-page" style={{ padding: '2rem', maxWidth: '1360px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+    <div className="agent-identity-hub-page" style={{ padding: '1rem 1.25rem', maxWidth: '1360px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       {/* Header Banner */}
       <div style={{
         background: 'linear-gradient(135deg, rgba(0, 229, 255, 0.08) 0%, rgba(99, 102, 241, 0.06) 100%)',
         border: '1px solid rgba(0, 229, 255, 0.2)',
         borderRadius: 0,
-        padding: '2.25rem',
+        padding: '1rem 1.1rem',
         display: 'flex',
         flexDirection: 'column',
-        gap: '1.25rem',
+        gap: '0.7rem',
         position: 'relative',
         boxShadow: '0 8px 32px rgba(0, 0, 0, 0.2)'
       }}>
@@ -129,10 +129,10 @@ export function AgentIdentityHubPage() {
                 Base Sepolia ({BASE_SEPOLIA_CHAIN_ID}) · Ed25519 Pure
               </span>
             </div>
-            <h1 style={{ fontSize: '2.2rem', fontWeight: 800, margin: 0, letterSpacing: '-0.02em', color: '#f8fafc' }}>
+            <h1 style={{ fontSize: '1.3rem', fontWeight: 800, margin: 0, letterSpacing: '-0.02em', color: '#f8fafc' }}>
               Autonomous Agent Identity Architecture
             </h1>
-            <p style={{ fontSize: '1rem', color: '#94a3b8', margin: '0.5rem 0 0 0', maxWidth: '820px', lineHeight: 1.6 }}>
+            <p style={{ fontSize: '0.85rem', color: '#94a3b8', margin: '0.3rem 0 0 0', maxWidth: '820px', lineHeight: 1.45 }}>
               Cryptographically verified autonomous agents across Antigravity, Claude Code, and Codex. Bound to on-chain Base Sepolia ERC-8004 public passports, isolated Ed25519 keypairs, and real-time BCC intent containment.
             </p>
           </div>
@@ -144,7 +144,7 @@ export function AgentIdentityHubPage() {
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.5rem',
-                padding: '0.65rem 1.1rem',
+                padding: '0.45rem 0.8rem',
                 borderRadius: 0,
                 background: 'linear-gradient(135deg, #00e5ff, #0284c7)',
                 color: '#03121d',
@@ -163,7 +163,7 @@ export function AgentIdentityHubPage() {
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.5rem',
-                padding: '0.65rem 1rem',
+                padding: '0.45rem 0.75rem',
                 borderRadius: 0,
                 background: 'rgba(255, 255, 255, 0.05)',
                 color: '#f8fafc',
@@ -181,7 +181,7 @@ export function AgentIdentityHubPage() {
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.5rem',
-                padding: '0.65rem 1rem',
+                padding: '0.45rem 0.75rem',
                 borderRadius: 0,
                 background: 'rgba(255, 255, 255, 0.05)',
                 color: '#f8fafc',
@@ -222,11 +222,13 @@ export function AgentIdentityHubPage() {
             </div>
           </div>
           <div>
-            <span style={{ fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Active Passport Token</span>
+            <span style={{ fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Selected Agent</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.2rem' }}>
-              <strong style={{ color: '#38bdf8', fontSize: '0.95rem' }}>Token #10774</strong>
-              <span style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', fontSize: '0.7rem', padding: '0.1rem 0.4rem', borderRadius: 0 }}>
-                xibalba.agy
+              <strong style={{ color: '#38bdf8', fontSize: '0.9rem' }}>
+                {selectedAgent?.alias || selectedAgent?.name || 'Select an agent below'}
+              </strong>
+              <span style={{ color: '#94a3b8', fontSize: '0.72rem' }}>
+                passport token shown on its fleet card
               </span>
             </div>
           </div>
@@ -239,10 +241,29 @@ export function AgentIdentityHubPage() {
           <div>
             <span style={{ fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.06em' }}>DID Service Backlink</span>
             <div style={{ marginTop: '0.2rem' }}>
-              <span style={{ color: '#34d399', fontSize: '0.85rem', fontWeight: 600 }}>RFC 8785 Verified</span>
+              <span style={{ color: '#34d399', fontSize: '0.85rem', fontWeight: 600 }}>RFC 8785 canonical JSON</span>
             </div>
           </div>
         </div>
+      </div>
+
+
+      {/* Registration workflow: one guided path, Oracle then ERC-8004 */}
+      <div style={{
+        display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem',
+        padding: '0.65rem 0.85rem', border: '1px solid rgba(0,229,255,0.18)',
+        background: 'rgba(15,23,42,0.6)', fontSize: '0.82rem', color: '#cbd5e1',
+      }}>
+        <strong style={{ color: '#f8fafc' }}>Register an agent:</strong>
+        <span>1. Generate/import Ed25519 key (DID = key hash)</span><span style={{ color: '#475569' }}>→</span>
+        <span>2. Register with the Oracle (signed proof, gasless)</span><span style={{ color: '#475569' }}>→</span>
+        <span>3. Optional on-chain AgentRegistry record</span><span style={{ color: '#475569' }}>→</span>
+        <span>4. Mint ERC-8004 passport + bind at Oracle</span>
+        <button onClick={() => setRegisterOpen(true)} style={{
+          marginLeft: 'auto', padding: '0.45rem 0.85rem', borderRadius: 0, border: 'none',
+          background: 'linear-gradient(135deg, #00e5ff, #0284c7)', color: '#03121d',
+          fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer',
+        }}>Start registration</button>
       </div>
 
       {/* Account fleet: one projection, no hardcoded roster */}
@@ -510,15 +531,15 @@ export function AgentIdentityHubPage() {
                   fontSize: '0.75rem',
                   fontWeight: 700
                 }}>
-                  MUTUAL DID AUTH · ACTIVE
+                  MUTUAL DID AUTH
                 </span>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(0,0,0,0.3)', padding: '1rem', borderRadius: 0, border: '1px solid rgba(255,255,255,0.06)' }}>
                 <div style={{ textAlign: 'left' }}>
-                  <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '0.95rem' }}>shield.local</div>
+                  <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '0.95rem' }}>xibalba.shield</div>
                   <div style={{ fontSize: '0.75rem', color: '#34d399' }}>Jev Classifier · Edge Daemon</div>
-                  <div style={{ fontSize: '0.7rem', color: '#64748b', fontFamily: 'monospace' }}>did:integrity:68fed1331...</div>
+                  <div style={{ fontSize: '0.7rem', color: '#64748b', fontFamily: 'monospace' }}>edge daemon DID on fleet card</div>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '0 1rem' }}>
                   <span style={{ fontSize: '0.65rem', color: '#34d399', letterSpacing: '0.08em', fontWeight: 700 }}>A2A ENVELOPE</span>
@@ -526,9 +547,9 @@ export function AgentIdentityHubPage() {
                   <span style={{ fontSize: '0.62rem', color: '#94a3b8' }}>RFC 8785 Ed25519</span>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '0.95rem' }}>shield.cloud</div>
+                  <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '0.95rem' }}>xibalba.hermes</div>
                   <div style={{ fontSize: '0.75rem', color: '#38bdf8' }}>Hermes Reasoning · Fleet Coordinator</div>
-                  <div style={{ fontSize: '0.7rem', color: '#64748b', fontFamily: 'monospace' }}>did:integrity:2ea17967f...</div>
+                  <div style={{ fontSize: '0.7rem', color: '#64748b', fontFamily: 'monospace' }}>guardian DID on fleet card</div>
                 </div>
               </div>
 
@@ -575,7 +596,7 @@ export function AgentIdentityHubPage() {
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(0,0,0,0.3)', padding: '1rem', borderRadius: 0, border: '1px solid rgba(255,255,255,0.06)' }}>
                 <div style={{ textAlign: 'left' }}>
-                  <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '0.95rem' }}>xibalba.agy</div>
+                  <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '0.95rem' }}>agy</div>
                   <div style={{ fontSize: '0.75rem', color: '#00e5ff' }}>Orchestrator</div>
                 </div>
                 <div style={{ textAlign: 'center' }}>
@@ -583,7 +604,7 @@ export function AgentIdentityHubPage() {
                   <div style={{ fontSize: '0.75rem', color: '#f59e0b' }}>Code Author</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '0.95rem' }}>xibalba.codex</div>
+                  <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '0.95rem' }}>quant</div>
                   <div style={{ fontSize: '0.75rem', color: '#a855f7' }}>Verification</div>
                 </div>
               </div>

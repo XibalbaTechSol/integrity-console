@@ -53,16 +53,16 @@ function FleetCard({
         background: selected ? 'rgba(0, 229, 255, 0.06)' : 'rgba(15, 23, 42, 0.6)',
         border: selected ? '1px solid #00e5ff' : '1px solid rgba(255, 255, 255, 0.08)',
         borderRadius: 0,
-        padding: '1.25rem',
+        padding: '0.85rem',
         display: 'flex',
         flexDirection: 'column',
-        gap: '0.85rem',
+        gap: '0.6rem',
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
           <div style={{
-            width: 38, height: 38, borderRadius: 0, flexShrink: 0,
+            width: 30, height: 30, borderRadius: 0, flexShrink: 0,
             background: agent.deploymentScope === 'SharedCloud'
               ? 'linear-gradient(135deg, #06b6d4, #0284c7)'
               : agent.deploymentScope === 'DedicatedLocal'
@@ -148,7 +148,7 @@ function FleetCard({
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <span style={{ color: '#64748b' }}>Liveness:</span>
           <span style={{ color: agent.livenessState ? '#cbd5e1' : '#64748b' }}>
-            {agent.livenessState || 'unknown (not observed)'}
+            {agent.livenessState || 'unknown (no telemetry)'}
           </span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -164,7 +164,7 @@ function FleetCard({
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <span style={{ color: '#64748b' }}>Tier:</span>
           <span style={{ color: '#f8fafc' }}>
-            {agent.verificationTier == null ? 'not reported' : agent.verificationTier}
+            {agent.verificationTier == null ? 'not reported' : `Tier ${agent.verificationTier} (Oracle)`}
           </span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
@@ -175,7 +175,7 @@ function FleetCard({
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <span style={{ color: '#64748b' }}>Last seen:</span>
-          <span style={{ color: '#cbd5e1' }}>{agent.lastSeen || 'not reported'}</span>
+          <span style={{ color: '#cbd5e1' }}>{agent.lastSeen ? new Date(agent.lastSeen).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'no telemetry observed'}</span>
         </div>
       </div>
 
@@ -271,7 +271,7 @@ export function FleetOverview({
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.1rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '0.85rem' }}>
         {real.map(agent => (
           <FleetCard
             key={agent.id}
