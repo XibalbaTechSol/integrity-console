@@ -327,6 +327,8 @@ export interface AuditLogEntryDto {
     decision: string;
     reason_code: string | null;
     detail: string | null;
+    intent_type?: string | null;
+    metadata?: Record<string, unknown> | null;
     created_at: string;
 }
 

@@ -5,9 +5,10 @@ import {
   Radio, Zap
 } from 'lucide-react';
 import {
-  generateSampleAnchors, generateSampleBccIntents,
-  type AnchoredBehaviorRecord, type BccIntentAuditLog
+  generateSampleAnchors,
+  type AnchoredBehaviorRecord
 } from '../../services/deviceAgents';
+import { bccMiddleware, type BccIntentAuditLog } from '../../services/bccMiddleware';
 import { baseSepoliaEvents } from '../../services/baseSepoliaEvents';
 import { EXPLORER_URL } from '../../constants';
 
@@ -15,6 +16,7 @@ export function AnchoredBehaviorViewer() {
   const [activeTab, setActiveTab] = useState<'anchors' | 'bcc-intents'>('anchors');
   const [anchors, setAnchors] = useState<AnchoredBehaviorRecord[]>([]);
   const [intents, setIntents] = useState<BccIntentAuditLog[]>([]);
+  const [intentsState, setIntentsState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [filterQuery, setFilterQuery] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [liveBlockNumber, setLiveBlockNumber] = useState<number>(0);
@@ -23,7 +25,12 @@ export function AnchoredBehaviorViewer() {
   const loadData = () => {
     setIsRefreshing(true);
     setAnchors(generateSampleAnchors(12));
-    setIntents(generateSampleBccIntents(16));
+    // Real recorded BCC decisions (Oracle audit trail). No sample fallback:
+    // an empty or failed read is shown as such, never filled with mock rows.
+    setIntentsState('loading');
+    bccMiddleware.getIntentLog(50)
+      .then((rows) => { setIntents(rows); setIntentsState('ready'); })
+      .catch(() => { setIntents([]); setIntentsState('error'); });
     baseSepoliaEvents.getCurrentBlock().then(b => {
       if (b > 0) setLiveBlockNumber(b);
       setIsRefreshing(false);
@@ -54,7 +61,7 @@ export function AnchoredBehaviorViewer() {
   const filteredIntents = intents.filter(
     (i) =>
       i.action.toLowerCase().includes(filterQuery.toLowerCase()) ||
-      i.agentHandle.toLowerCase().includes(filterQuery.toLowerCase()) ||
+      i.agentLabel.toLowerCase().includes(filterQuery.toLowerCase()) ||
       i.reason.toLowerCase().includes(filterQuery.toLowerCase())
   );
 
@@ -97,11 +104,11 @@ export function AnchoredBehaviorViewer() {
           </span>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
             <span style={{ fontSize: '1.8rem', fontWeight: 800, color: '#00e5ff' }}>
-              Fail-Closed Active
+              {intentsState === 'ready' ? `${intents.length} Recorded` : intentsState === 'loading' ? 'Loading…' : 'Unavailable'}
             </span>
           </div>
           <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
-            Every tool invocation evaluated before process execution via OPA/Rego.
+            Recorded ALLOW/DENY decisions from the Oracle audit trail. Hosted middleware runs in shadow mode; no rows means none recorded, not a sample.
           </span>
         </div>
 
@@ -276,6 +283,15 @@ export function AnchoredBehaviorViewer() {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column' }}>
+            {intentsState !== 'ready' || filteredIntents.length === 0 ? (
+              <div style={{ padding: '1rem', color: '#8b949e', fontSize: '0.85rem' }}>
+                {intentsState === 'loading'
+                  ? 'Loading recorded BCC decisions…'
+                  : intentsState === 'error'
+                    ? 'Could not read the Oracle audit trail — no BCC intent rows to show. Nothing here is simulated.'
+                    : 'No BCC commitments recorded yet. Real ALLOW/DENY decisions from bcc_middleware will appear here once agents submit intents; this log is never filled with sample data.'}
+              </div>
+            ) : null}
             {filteredIntents.map((intent) => (
               <div
                 key={intent.id}
@@ -296,7 +312,7 @@ export function AnchoredBehaviorViewer() {
                   </span>
                 </div>
                 <div style={{ color: '#f0f6fc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  @{intent.agentHandle}
+                  {intent.agentLabel}
                 </div>
                 <div style={{ color: '#58a6ff' }}>
                   {intent.intentType}
@@ -306,7 +322,7 @@ export function AnchoredBehaviorViewer() {
                   <span style={{ color: '#8b949e', fontSize: '0.72rem' }}>{intent.reason}</span>
                 </div>
                 <div style={{ color: '#8b949e' }}>
-                  #{intent.nonce}
+                  {intent.nonce !== null ? `#${intent.nonce}` : 'not reported'}
                 </div>
                 <div style={{ color: '#8b949e', fontSize: '0.75rem', textAlign: 'right' }}>
                   {new Date(intent.timestamp).toLocaleTimeString()}
