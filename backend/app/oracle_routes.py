@@ -180,7 +180,7 @@ def _history_qs(bucket: str | None, since: str | None) -> str:
 
 
 @router.get("/v1/agent/{agent_id}/ais")
-async def get_agent_ais(agent_id: str, settings: Settings = Depends(get_settings)) -> Any:
+async def get_agent_ais(agent_id: str, settings: Settings = Depends(get_settings)) -> dict[str, Any]:
     return await _oracle_passthrough(
         f"/v1/agent/{quote(agent_id, safe=':')}/ais", settings, "no AIS reading for this agent"
     )
@@ -192,7 +192,7 @@ async def get_ais_history(
     bucket: str | None = Query(default=None),
     since: str | None = Query(default=None),
     settings: Settings = Depends(get_settings),
-) -> Any:
+) -> list[dict[str, Any]]:
     return await _oracle_passthrough(
         f"/v1/agent/{quote(agent_id, safe=':')}/ais/history{_history_qs(bucket, since)}",
         settings, "no AIS history for this agent",
