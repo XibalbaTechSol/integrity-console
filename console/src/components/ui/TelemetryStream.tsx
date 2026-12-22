@@ -17,6 +17,7 @@ export const TelemetryStream = () => {
     const [stream, setStream] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [expandedId, setExpandedId] = useState<string | null>(null);
+    const [fetchFailed, setFetchFailed] = useState(false);
 
     // Interactive filters
     const [selectedAgentFilter, setSelectedAgentFilter] = useState('All');
@@ -31,6 +32,7 @@ export const TelemetryStream = () => {
     useEffect(() => {
         let cancelled = false;
         const fetchTelemetry = async () => {
+            let failures = 0;
             try {
                 const perAgent = await Promise.all(
                     agents.map((a) =>
@@ -54,14 +56,14 @@ export const TelemetryStream = () => {
                                     },
                                 })),
                             )
-                            .catch(() => []),
+                            .catch(() => { failures += 1; return []; }),
                     ),
                 );
                 const merged = perAgent
                     .flat()
                     .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
                     .slice(0, 50);
-                if (!cancelled) setStream(merged);
+                if (!cancelled) { setFetchFailed(agents.length > 0 && failures === agents.length); setStream(merged); }
             } catch (e) {
                 console.error('Telemetry fetch error:', e);
                 if (!cancelled) setStream([]);
@@ -191,7 +193,7 @@ export const TelemetryStream = () => {
                     </div>
                 ) : filteredStream.length === 0 ? (
                     <div style={{ padding: '40px', textAlign: 'center', color: 'rgba(255,255,255,0.3)', fontStyle: 'italic' }}>
-                        No matching telemetry records found.
+                        {fetchFailed ? 'Telemetry unavailable: the Oracle could not be reached. Nothing is simulated.' : 'No matching telemetry records found.'}
                     </div>
                 ) : (
                     <AnimatePresence initial={false}>

@@ -68,13 +68,20 @@ const CustomTooltip = ({ active, payload, mode }: any) => {
 export function IntegrityRadar({ agent }: IntegrityRadarProps) {
   const [mode, setMode] = useState<'integrity' | 'risk'>('integrity');
   const [ais, setAis] = useState<AisResponse | null>(null);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'none' | 'unavailable'>('loading');
 
   useEffect(() => {
     let active = true;
-    oracle.getAis(agent.eth_address)
-      .then(r => { if (active) setAis(r); })
-      .catch(() => { if (active) setAis(null); });
-    return () => { active = false; };
+    const load = () => oracle.getAis(agent.eth_address)
+      .then(r => { if (active) { setAis(r); setLoadState('ready'); } })
+      .catch((err: any) => {
+        if (!active) return;
+        setAis(null);
+        setLoadState(err?.status === 404 ? 'none' : 'unavailable');
+      });
+    load();
+    const interval = setInterval(load, 15000);
+    return () => { active = false; clearInterval(interval); };
   }, [agent.eth_address]);
 
   // Real AIS sub-scores from the oracle are on a 0-1000 scale (matching the overall AIS's own
@@ -112,7 +119,12 @@ export function IntegrityRadar({ agent }: IntegrityRadarProps) {
   const activeColor = mode === 'integrity' ? 'var(--primary)' : 'var(--danger)';
 
   if (!ais) {
-    return <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>No AIS reading yet for this agent.</div>;
+    const message = loadState === 'loading'
+      ? 'Loading live AIS from the Oracle…'
+      : loadState === 'unavailable'
+        ? 'AIS unavailable: the Oracle could not be reached. No score is estimated.'
+        : 'No AIS reading yet for this agent (no telemetry in the scoring window).';
+    return <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>{message}</div>;
   }
 
   return (

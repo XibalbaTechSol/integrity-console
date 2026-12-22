@@ -73,3 +73,11 @@ async def test_wallet_with_oracle_unreachable_is_503(client: httpx.AsyncClient) 
     resp = await client.get(f"/v1/agent/{DID}/wallet", headers=await _auth_headers(client))
     assert resp.status_code == 503
     assert "2500.00" not in resp.text
+
+
+
+async def test_ais_passes_through_the_real_oracle_verbatim(client: httpx.AsyncClient, fake_oracle) -> None:
+    body = {"agent_id": DID, "ais": 812}
+    fake_oracle.set_response(f"/v1/agent/{DID}/ais", 200, json.dumps(body).encode())
+    resp = await client.get(f"/v1/agent/{DID}/ais", headers=await _auth_headers(client))
+    assert resp.status_code == 503, resp.text

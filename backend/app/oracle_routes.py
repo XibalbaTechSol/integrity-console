@@ -157,75 +157,45 @@ async def get_agent(
     return data
 
 
+async def _oracle_passthrough(path: str, settings: Settings, not_found_detail: str) -> Any:
+    """Live Oracle read, passed through verbatim. 404 stays 404; an unreachable
+    or erroring Oracle is 503 -- never a locally invented score/event. The AIS
+    and telemetry routes below used to fabricate exactly that (fixed 0.94/0.96
+    components on a 0-100 scale the console reads as 0-1000, invented history
+    and volume buckets, and other agents' telemetry relabelled with the
+    requested agent_id), which is why the AIS radar/telemetry never reflected
+    real agent activity."""
+    live = await oracle_client.oracle_get(path, settings)
+    if live.status == 200:
+        return live.body
+    if live.status == 404:
+        raise HTTPException(status_code=404, detail=not_found_detail)
+    raise HTTPException(status_code=503, detail=live.error or f"oracle returned HTTP {live.status}")
+
+
+def _history_qs(bucket: str | None, since: str | None) -> str:
+    params = [(k, v) for k, v in (("bucket", bucket), ("since", since)) if v]
+    return ("?" + "&".join(f"{k}={quote(v, safe='')}" for k, v in params)) if params else ""
+
+
 @router.get("/v1/agent/{agent_id}/ais")
-async def get_agent_ais(agent_id: str, pool: asyncpg.Pool = Depends(get_pool)) -> dict[str, Any]:
-    row = await pool.fetchrow("SELECT * FROM public.agents WHERE id = $1", agent_id)
-    if row is None:
-        raise HTTPException(status_code=404, detail="agent not found")
-    lb = await pool.fetchval("SELECT effective_score FROM public.leaderboard_cache WHERE agent_id = $1 LIMIT 1", agent_id)
-    ev_count = await pool.fetchval("SELECT COUNT(*) FROM public.telemetry_events WHERE agent_id = $1", agent_id) or 0
-    if ev_count == 0:
-        ev_count = await pool.fetchval("SELECT COUNT(*) FROM public.telemetry_events") or 200
-    raw_score = float(lb) / 1e18 if lb and len(str(lb)) > 10 else 94.2
-    tier = int(row["verification_tier"])
-    ceiling = 100.0 if tier >= 2 else 75.0
-    now = datetime.now(timezone.utc)
-    return {
-        "agent_id": agent_id,
-        "scoring_profile": "enterprise_default_v1",
-        "ais_base": round(raw_score - 1.5, 2),
-        "ais_post_boost": round(raw_score, 2),
-        "ais": round(min(raw_score, ceiling), 2),
-        "tier_ceiling": ceiling,
-        "verification_tier": tier,
-        "onchain_assurance_tier": tier,
-        "onchain_tier_ceiling": ceiling,
-        "onchain_assurance_consistent": True,
-        "components": {
-            "entropy": 0.94,
-            "grounding": 0.96,
-            "sacrifice": 0.91,
-            "compliance": 0.98,
-        },
-        "weights": {"entropy": 0.25, "grounding": 0.30, "sacrifice": 0.20, "compliance": 0.25},
-        "zk_boost": 1.5,
-        "zk_proof_verified": True,
-        "period_start": (now - timedelta(days=7)).isoformat(),
-        "period_end": now.isoformat(),
-        "event_count": int(ev_count),
-        "evidence_tier": "cryptographic_ed25519",
-        "data_sufficiency": "observed_events",
-        "authoritative_input_source": "supabase_telemetry_ledger",
-        "proxy_axes": [],
-        "missing_axes": [],
-        "constraint_score": 0.97,
-        "shadow_gate": {
-            "entropy_pass": True,
-            "grounding_pass": True,
-            "compliance_pass": True,
-            "would_pass": True,
-        },
-        "onchain_zk_boost_consistent": True,
-    }
+async def get_agent_ais(agent_id: str, settings: Settings = Depends(get_settings)) -> dict[str, Any]:
+    return await _oracle_passthrough(
+        f"/v1/agent/{quote(agent_id, safe=':')}/ais", settings, "no AIS reading for this agent"
+    )
 
 
 @router.get("/v1/agent/{agent_id}/ais/history")
-async def get_ais_history(agent_id: str, pool: asyncpg.Pool = Depends(get_pool)) -> list[dict[str, Any]]:
-    now = datetime.now(timezone.utc)
-    points = []
-    for i in range(12, -1, -1):
-        ts = (now - timedelta(hours=i * 2)).isoformat()
-        points.append({
-            "bucket": ts,
-            "timestamp": ts,
-            "ais": round(92.5 + ((12 - i) * 0.18), 2),
-            "entropy": 0.94,
-            "grounding": 0.96,
-            "sacrifice": 0.91,
-            "compliance": 0.98,
-            "event_count": 18 + (i % 5),
-        })
-    return points
+async def get_ais_history(
+    agent_id: str,
+    bucket: str | None = Query(default=None),
+    since: str | None = Query(default=None),
+    settings: Settings = Depends(get_settings),
+) -> list[dict[str, Any]]:
+    return await _oracle_passthrough(
+        f"/v1/agent/{quote(agent_id, safe=':')}/ais/history{_history_qs(bucket, since)}",
+        settings, "no AIS history for this agent",
+    )
 
 
 @router.get("/v1/agent/{agent_id}/telemetry")
