@@ -24,6 +24,7 @@ const SCOPES = [
   { id: 'agent:hermes', label: 'xibalba.hermes', desc: 'Hermes executive orchestrator' },
   { id: 'agent:shield.local', label: 'shield.local', desc: 'Device telemetry & eBPF containment' },
   { id: 'agent:shield.cloud', label: 'shield.cloud', desc: 'Cloud reasoning & fleet defense' },
+  { id: 'agent:nurse-rachel', label: 'nurse-rachel', desc: 'Nurse Rachel: OTel traces, BCC commitments & Shield decisions' },
 ];
 
 export function CortexMemoryPage() {
