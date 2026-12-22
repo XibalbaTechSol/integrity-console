@@ -18,7 +18,6 @@ caller selection; unset config fails closed.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import sqlite3
@@ -27,7 +26,6 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 from uuid import uuid4
 
 import asyncpg
@@ -236,8 +234,8 @@ async def get_agent_telemetry(agent_id: str, pool: asyncpg.Pool = Depends(get_po
         "SELECT * FROM public.telemetry_events WHERE agent_id = $1 ORDER BY created_at DESC LIMIT 50",
         agent_id,
     )
-    if not rows:
-        rows = await pool.fetch("SELECT * FROM public.telemetry_events ORDER BY created_at DESC LIMIT 50")
+    # No fallback to other agents' rows: an agent with no telemetry is
+    # honestly empty, never relabeled with someone else's events.
     out = []
     for r in rows:
         payload = r["payload"]
@@ -248,7 +246,7 @@ async def get_agent_telemetry(agent_id: str, pool: asyncpg.Pool = Depends(get_po
                 pass
         out.append({
             "id": str(r["id"]),
-            "agent_id": agent_id,
+            "agent_id": r["agent_id"],
             "nonce": int(r["nonce"]),
             "performance_variance": float(r["performance_variance"]),
             "hgi_raw": float(r["hgi_raw"]),
@@ -265,17 +263,77 @@ async def get_agent_telemetry(agent_id: str, pool: asyncpg.Pool = Depends(get_po
 
 
 @router.get("/v1/agent/{agent_id}/telemetry/volume")
-async def get_telemetry_volume(agent_id: str) -> list[dict[str, Any]]:
-    now = datetime.now(timezone.utc)
+async def get_telemetry_volume(agent_id: str, pool: asyncpg.Pool = Depends(get_pool)) -> list[dict[str, Any]]:
+    rows = await pool.fetch(
+        """
+        SELECT date_trunc('hour', created_at) AS bucket, COUNT(*) AS count,
+               COUNT(*) FILTER (WHERE flagged) AS flagged_count,
+               COUNT(*) FILTER (WHERE zk_verified) AS zk_verified_count
+        FROM public.telemetry_events
+        WHERE agent_id = $1 AND created_at >= now() - interval '24 hours'
+        GROUP BY 1 ORDER BY 1
+        """,
+        agent_id,
+    )
     return [
-        {
-            "bucket": (now - timedelta(hours=i)).isoformat(),
-            "count": 14 + (i % 7),
-            "flagged_count": 0,
-            "zk_verified_count": 14 + (i % 7),
-        }
-        for i in range(12, -1, -1)
+        {"bucket": r["bucket"].isoformat(), "bucket_start": r["bucket"].isoformat(),
+         "count": int(r["count"]), "flagged_count": int(r["flagged_count"]),
+         "zk_verified_count": int(r["zk_verified_count"])}
+        for r in rows
     ]
+
+
+@router.get("/v1/telemetry/summary")
+async def get_telemetry_summary(pool: asyncpg.Pool = Depends(get_pool)) -> dict[str, Any]:
+    """Per-registered-agent telemetry + containment-decision rollup.
+
+    One row per agent in public.agents (the keeper roster), left-joined to
+    signed telemetry and the BCC audit trail, so agents with no events show
+    honest zeros instead of disappearing or inheriting another agent's data.
+    """
+    rows = await pool.fetch(
+        """
+        SELECT a.id AS agent_id, x.handle,
+               COALESCE(t.event_count, 0) AS event_count,
+               COALESCE(t.flagged_count, 0) AS flagged_count,
+               COALESCE(t.zk_verified_count, 0) AS zk_verified_count,
+               t.last_event_at,
+               COALESCE(d.allow_count, 0) AS allow_count,
+               COALESCE(d.deny_count, 0) AS deny_count,
+               d.last_decision_at
+        FROM public.agents a
+        LEFT JOIN public.xns_handles x ON x.agent_id = a.id
+        LEFT JOIN (
+            SELECT agent_id, COUNT(*) AS event_count,
+                   COUNT(*) FILTER (WHERE flagged) AS flagged_count,
+                   COUNT(*) FILTER (WHERE zk_verified) AS zk_verified_count,
+                   MAX(created_at) AS last_event_at
+            FROM public.telemetry_events GROUP BY agent_id
+        ) t ON t.agent_id = a.id
+        LEFT JOIN (
+            SELECT agent_id,
+                   COUNT(*) FILTER (WHERE upper(decision) LIKE 'ALLOW%') AS allow_count,
+                   COUNT(*) FILTER (WHERE upper(decision) LIKE 'DENY%' OR upper(decision) LIKE 'BLOCK%') AS deny_count,
+                   MAX(created_at) AS last_decision_at
+            FROM public.audit_log WHERE agent_id IS NOT NULL GROUP BY agent_id
+        ) d ON d.agent_id = a.id
+        ORDER BY COALESCE(t.last_event_at, d.last_decision_at) DESC NULLS LAST, x.handle
+        """
+    )
+    agents, seen = [], set()
+    for r in rows:
+        if r["agent_id"] in seen:
+            continue
+        seen.add(r["agent_id"])
+        agents.append({
+            "agent_id": r["agent_id"], "handle": r["handle"],
+            "event_count": int(r["event_count"]), "flagged_count": int(r["flagged_count"]),
+            "zk_verified_count": int(r["zk_verified_count"]),
+            "last_event_at": r["last_event_at"].isoformat() if r["last_event_at"] else None,
+            "allow_count": int(r["allow_count"]), "deny_count": int(r["deny_count"]),
+            "last_decision_at": r["last_decision_at"].isoformat() if r["last_decision_at"] else None,
+        })
+    return {"agents": agents, "source": "oracle_telemetry_ledger+audit_log"}
 
 
 @router.get("/v1/agent/{agent_id}/otel/volume")
@@ -514,8 +572,7 @@ async def get_audit_log(
             agent_id,
             limit,
         )
-        if not rows:
-            rows = await pool.fetch("SELECT * FROM public.audit_log ORDER BY created_at DESC LIMIT $1", limit)
+        # Honestly empty for this agent; never substitute the global feed.
     else:
         rows = await pool.fetch("SELECT * FROM public.audit_log ORDER BY created_at DESC LIMIT $1", limit)
     out = []
@@ -528,7 +585,7 @@ async def get_audit_log(
                 meta = {}
         out.append({
             "id": str(r["id"]),
-            "agent_id": r["agent_id"] or agent_id,
+            "agent_id": r["agent_id"],
             "source": r["source"],
             "event_type": r["event_type"],
             "decision": r["decision"],
@@ -698,66 +755,6 @@ async def shield_bridge_devices(
 http_client_factory = httpx.AsyncClient
 
 
-
-async def _enrich_fleet_from_oracle(payload: dict[str, Any], settings: Settings) -> dict[str, Any]:
-    """Fill tier/last-seen/liveness from the Oracle, the system of record.
-
-    Shield's projection knows enrollment/membership but does not carry the
-    Oracle verification tier or telemetry recency, so cards rendered
-    'not reported'/'unknown' for agents the Oracle knows well. Enrich by DID:
-    verification_tier from GET /v1/agents, last telemetry from
-    GET /v1/agent/{did}/telemetry (newest first). Fail-soft: any Oracle
-    failure leaves the projection row untouched rather than inventing data.
-    Liveness is derived only from observed telemetry age and labelled via
-    liveness_source so the UI never presents it as a heartbeat.
-    """
-    agents = payload.get("agents")
-    if not isinstance(agents, list) or not agents:
-        return payload
-    listing = await oracle_client.oracle_get("/v1/agents", settings)
-    by_did: dict[str, dict[str, Any]] = {}
-    if listing.status == 200 and isinstance(listing.body, list):
-        by_did = {str(r.get("id")): r for r in listing.body if isinstance(r, dict) and r.get("id")}
-
-    async def latest_telemetry(did: str) -> str | None:
-        res = await oracle_client.oracle_get(f"/v1/agent/{quote(did, safe='')}/telemetry", settings)
-        if res.status == 200 and isinstance(res.body, list) and res.body:
-            first = res.body[0]
-            if isinstance(first, dict):
-                return first.get("created_at")
-        return None
-
-    dids = [str(a.get("agent_id") or a.get("did") or "") for a in agents if isinstance(a, dict)]
-    seen = await asyncio.gather(*(latest_telemetry(d) for d in dids if d))
-    seen_by_did = dict(zip([d for d in dids if d], seen))
-    now = datetime.now(timezone.utc)
-    for agent in agents:
-        if not isinstance(agent, dict):
-            continue
-        did = str(agent.get("agent_id") or agent.get("did") or "")
-        record = by_did.get(did)
-        if record is not None:
-            if isinstance(record.get("verification_tier"), int):
-                agent["verification_tier"] = record["verification_tier"]
-            agent["oracle_registered"] = True
-        last = seen_by_did.get(did)
-        if last:
-            agent["oracle_last_telemetry_at"] = last
-            if not agent.get("last_seen_at"):
-                agent["last_seen_at"] = last
-            if not agent.get("liveness_state"):
-                try:
-                    age = now - datetime.fromisoformat(str(last).replace("Z", "+00:00"))
-                    agent["liveness_state"] = (
-                        "active (telemetry <15m)" if age <= timedelta(minutes=15)
-                        else "idle (telemetry <24h)" if age <= timedelta(hours=24)
-                        else "stale (no recent telemetry)"
-                    )
-                    agent["liveness_source"] = "oracle-telemetry"
-                except ValueError:
-                    pass
-    return payload
-
 @router.get("/api/shield/agents")
 async def shield_bridge_agents(
     tenant_id: str | None = Query(default=None),
@@ -793,7 +790,7 @@ async def shield_bridge_agents(
         raise HTTPException(status_code=502, detail="shield backend does not expose /api/shield/agents")
     if response.status_code >= 400:
         raise HTTPException(status_code=502, detail=f"shield backend returned {response.status_code}")
-    return await _enrich_fleet_from_oracle(response.json(), settings)
+    return response.json()
 
 
 @router.get("/api/shield/enforcement-outcomes")
@@ -832,6 +829,96 @@ async def shield_bridge_quality(
         return {"detection_quality": [dict(r) for r in rows]}
     finally:
         conn.close()
+
+
+
+
+# --- Shield policy-pack proxy ---------------------------------------------
+# The Policy Pack Studio edits/deploys through Shield's own backend API.
+# These routes were missing from the bridge, so every studio call 404'd and
+# the UI fell back to a hardcoded manifest. Proxy them with the tenant
+# pinned server-side and the admin credential held server-side (same trust
+# model as shield_bridge_agents). Deploy/rollback are writes: they require
+# an authenticated Console user (router dependency) and fail closed with a
+# clear 503 when the Shield backend proxy is not configured -- the UI must
+# say "deploy unavailable", never fake a successful deploy.
+
+def _policy_tenant(requested: str | None, settings: Settings) -> str:
+    # Console sends the literal placeholder "configured" when it does not
+    # select a tenant; the deployment-configured tenant is authoritative.
+    return _resolve_shield_tenant(None if requested in (None, "", "configured") else requested, settings)
+
+
+async def _shield_proxy(settings: Settings, method: str, path: str,
+                        params: dict[str, Any] | None = None,
+                        body: dict[str, Any] | None = None) -> Any:
+    base = (settings.shield_backend_url or "").strip().rstrip("/")
+    token = (settings.shield_admin_token or "").strip()
+    if not base or not token:
+        raise HTTPException(status_code=503, detail="shield backend proxy not configured (SHIELD_BACKEND_URL/SHIELD_ADMIN_TOKEN); policy deploy unavailable")
+    try:
+        async with http_client_factory(
+            timeout=settings.shield_timeout_seconds, verify=True, follow_redirects=False
+        ) as client:
+            response = await client.request(
+                method, f"{base}{path}", params=params, json=body,
+                headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"shield backend unreachable: {type(exc).__name__}") from exc
+    if response.status_code >= 400:
+        detail = f"shield backend returned {response.status_code}"
+        try:
+            detail = str(response.json().get("error") or detail)
+        except Exception:
+            pass
+        raise HTTPException(status_code=502 if response.status_code >= 500 else response.status_code, detail=detail)
+    return response.json()
+
+
+@router.get("/api/shield/nurse-rachel/policy-pack")
+async def shield_policy_pack(settings: Settings = Depends(get_settings)) -> Any:
+    return await _shield_proxy(settings, "GET", "/api/shield/nurse-rachel/policy-pack")
+
+
+@router.get("/api/shield/opa/policies")
+async def shield_opa_policies(tenant_id: str | None = Query(default=None),
+                              settings: Settings = Depends(get_settings)) -> Any:
+    eff_tid = _policy_tenant(tenant_id, settings)
+    return await _shield_proxy(settings, "GET", "/api/shield/opa/policies", params={"tenant_id": eff_tid})
+
+
+@router.get("/api/shield/policies/{tenant_id}/{device_id}")
+async def shield_get_policy_doc(tenant_id: str, device_id: str,
+                                settings: Settings = Depends(get_settings)) -> Any:
+    eff_tid = _policy_tenant(tenant_id, settings)
+    return await _shield_proxy(settings, "GET", f"/api/shield/policies/{eff_tid}/{device_id}")
+
+
+@router.post("/api/shield/policies/{tenant_id}/{device_id}")
+async def shield_put_policy_doc(tenant_id: str, device_id: str, body: dict[str, Any],
+                                settings: Settings = Depends(get_settings)) -> Any:
+    eff_tid = _policy_tenant(tenant_id, settings)
+    if not str(body.get("raw") or "").strip():
+        raise HTTPException(status_code=422, detail="policy document 'raw' is empty")
+    return await _shield_proxy(settings, "POST", f"/api/shield/policies/{eff_tid}/{device_id}", body=body)
+
+
+@router.get("/api/shield/policy-history")
+async def shield_policy_history(tenant_id: str | None = Query(default=None),
+                                device_id: str = Query(default="*"),
+                                settings: Settings = Depends(get_settings)) -> Any:
+    eff_tid = _policy_tenant(tenant_id, settings)
+    return await _shield_proxy(settings, "GET", "/api/shield/policy-history",
+                               params={"tenant_id": eff_tid, "device_id": device_id})
+
+
+@router.post("/api/shield/policy-history/rollback")
+async def shield_policy_rollback(body: dict[str, Any],
+                                 settings: Settings = Depends(get_settings)) -> Any:
+    eff_tid = _policy_tenant(str(body.get("tenant_id") or "") or None, settings)
+    return await _shield_proxy(settings, "POST", "/api/shield/policy-history/rollback",
+                               body={**body, "tenant_id": eff_tid})
 
 
 def _is_super_cortex_schema(conn: sqlite3.Connection) -> bool:

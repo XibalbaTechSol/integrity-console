@@ -319,6 +319,18 @@ export interface ProvenanceEntryDto {
     created_at: string | null;
 }
 
+export interface AgentTelemetrySummaryDto {
+    agent_id: string;
+    handle: string | null;
+    event_count: number;
+    flagged_count: number;
+    zk_verified_count: number;
+    last_event_at: string | null;
+    allow_count: number;
+    deny_count: number;
+    last_decision_at: string | null;
+}
+
 export interface AuditLogEntryDto {
     id: string;
     agent_id: string | null;
@@ -595,6 +607,7 @@ export const oracle = {
     // Real signed W3C AgentIntegrityCredential (backend::handlers::get_agent_vc).
     getAgentVc: (id: string) => get<Record<string, unknown>>(`/v1/agent/${encodeURIComponent(id)}/vc`),
     getLeaderboard: () => get<LeaderboardEntryDto[]>('/v1/leaderboard'),
+    getTelemetrySummary: () => get<{ agents: AgentTelemetrySummaryDto[]; source: string }>('/v1/telemetry/summary'),
     getTelemetry: (id: string) => get<TelemetryEventDetailDto[]>(`/v1/agent/${encodeURIComponent(id)}/telemetry`),
     getTraces: (id: string) => get<AgentJudgeEvaluationDto[]>(`/v1/agent/${encodeURIComponent(id)}/traces`),
 
