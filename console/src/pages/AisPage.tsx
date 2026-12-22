@@ -194,6 +194,7 @@ export function AisPage() {
   // Customization States: control visibility of different panels
   const [showTelemetry, setShowTelemetry] = useState(true);
   const [showRadar, setShowRadar] = useState(true);
+  const [showInfo, setShowInfo] = useState(false);
 
   // Custom dynamic telemetry states
   const [isAddTelemetryOpen, setIsAddTelemetryOpen] = useState(false);
@@ -227,41 +228,32 @@ export function AisPage() {
     setIsAddTelemetryOpen(false);
   };
 
-  // Live Oracle AIS Telemetry and Closed-Loop Reward calculation
+  // Live Oracle AIS telemetry (GET /v1/agent/{id}/ais via the bridge, which
+  // proxies the real Oracle). On failure there is NO reading -- the previous
+  // fallback invented components around a stale score.
   const [aisData, setAisData] = useState<any>(null);
+  const [aisError, setAisError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!selectedAgent) {
       setAisData(null);
+      setAisError(null);
       return;
     }
     let active = true;
     const targetId = selectedAgent.eth_address || selectedAgent.id;
-    oracleApi.getAis(targetId)
-      .then((data) => {
+    const load = () => oracleApi.getAis(targetId)
+      .then((data) => { if (active) { setAisData(data); setAisError(null); } })
+      .catch((err: any) => {
         if (!active) return;
-        setAisData(data);
-      })
-      .catch(() => {
-        if (!active) return;
-        if (selectedAgent.current_ais != null) {
-          setAisData({
-            agent_id: targetId,
-            ais: selectedAgent.current_ais,
-            zk_boost: selectedAgent.tee_verified ? 1.15 : 1.0,
-            tier_ceiling: 1000,
-            components: {
-              entropy: 920,
-              grounding: 950,
-              sacrifice: 850,
-              compliance: 940,
-            },
-          });
-        } else {
-          setAisData(null);
-        }
+        setAisData(null);
+        setAisError(err?.status === 404
+          ? 'No AIS reading recorded for this agent yet (no telemetry in the scoring window).'
+          : 'AIS unavailable: the Oracle could not be reached. Nothing is estimated in its place.');
       });
-    return () => { active = false; };
+    load();
+    const interval = setInterval(load, 15000);
+    return () => { active = false; clearInterval(interval); };
   }, [selectedAgent?.eth_address, selectedAgent?.id, selectedAgent?.namespace_key]);
 
   const rewardResource = toOracleAISRewardResource(
@@ -292,119 +284,10 @@ export function AisPage() {
           </p>
         </div>
 
-        {/* ── Mathematical Definitions Section ──
-            Formulas verbatim from integrity-oracle/scoring-core/src/lib.rs -- the ONLY
-            place AIS is computed anywhere in the protocol (see that file's own top
-            docstring). Every consumer, including this page, reads the oracle's
-            GET /v1/agent/{id}/ais rather than re-deriving this math independently.
-            A single grid (not a 4-card grid plus a separately-styled sibling) so the
-            "Overall AIS" formula reads as the section's conclusion, not a bolted-on
-            afterthought -- it spans both columns via `span`. Explicit 2 columns (not
-            auto-fit) so 4 cards never orphan a lone card on its own half-empty row. */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-          <SectionLabel>AIS Component Formulas</SectionLabel>
-          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', gap: 'var(--space-6)' }}>
-            <FormulaCard
-              title="Stability (Entropy)"
-              description={<span>Gaussian-style decay over reported task-performance variance <InlineMath math="v" />. Small variance barely moves the score; unbounded variance saturates toward 0.</span>}
-              formula="S_{\text{entropy}}(v) = 1000 \cdot e^{-1.5 v^2}"
-              icon={<Sigma size={20} />}
-              accent="var(--accent, var(--accent))"
-            />
-            <FormulaCard
-              title="Grounding (Human Oversight)"
-              description={<span>Linear in the Human Grounding Index <InlineMath math="h \in [0,1]" /> -- the fraction of the agent's actions in the period checked against real human-in-the-loop feedback.</span>}
-              formula="S_{\text{grounding}}(h) = 1000 \cdot \text{clamp}(h, 0, 1)"
-              icon={<CheckCircle2 size={20} />}
-              accent="var(--success, var(--success))"
-            />
-            <FormulaCard
-              title="Sacrifice (Compute Commitment)"
-              description={<span>Log-scale over the oracle's re-derived verified compute-hours proxy <InlineMath math="g" />, saturating at 1000 hours so a whale can't simply out-spend a trust signal.</span>}
-              formula="S_{\text{sacrifice}}(g) = 1000 \cdot \min\!\left(\frac{\log_{10}(g+1)}{3}, 1\right)"
-              icon={<Clock size={20} />}
-              accent="var(--warning, var(--warning))"
-            />
-            <FormulaCard
-              title="Compliance"
-              description={<span>Linear inverse of the policy-flagged action ratio <InlineMath math="p \in [0,1]" /> from the BCC/OPA pipeline -- 0 flags scores 1000, every action flagged scores 0.</span>}
-              formula="S_{\text{compliance}}(p) = 1000 \cdot (1 - p)"
-              icon={<Zap size={20} />}
-              accent="var(--accent, var(--accent))"
-            />
-            <FormulaCard
-              span
-              title="Overall Agent Integrity Score -- a weighted GEOMETRIC mean, not arithmetic"
-              description={
-                <span>
-                  Default weights <InlineMath math="w_E{=}0.30, w_G{=}0.30, w_S{=}0.20, w_C{=}0.20" /> (sum to 1.0).{' '}
-                  <InlineMath math="\gamma_{\text{ZK}} = 1.15" /> only when a real Barretenberg proof verified this
-                  period, else <InlineMath math="1.0" />. Because it's a product of powers, not a sum, any single
-                  zero component raises the whole product to zero -- a strong entropy/grounding/compliance score
-                  cannot compensate for sacrifice never being reported. That's the exact reason the network's own
-                  dogfooding agent read AIS 0.0 for weeks (see scoring-core's own regression test,{' '}
-                  <code style={{ fontSize: '0.7rem' }}>any_single_zero_component_annihilates_ais</code>).
-                </span>
-              }
-              formula="\text{AIS} = S_{\text{entropy}}^{\,w_E} \cdot S_{\text{grounding}}^{\,w_G} \cdot S_{\text{sacrifice}}^{\,w_S} \cdot S_{\text{compliance}}^{\,w_C} \cdot \gamma_{\text{ZK}}"
-              icon={<Shield size={20} />}
-              accent="var(--theme-accent)"
-            />
-            <FormulaCard
-              span
-              title="Closed-Loop Reward Function (Multiplicative v2) -- Inference-Time Steering"
-              description={
-                <span>
-                  Synchronous in-band reward function evaluated on every candidate tool step to steer agent exploration without modifying model weights.
-                  Non-compliant or unauthorized actions (violating security boundary invariants or policies) immediately set <InlineMath math="\mathbb{I}(\text{compliant}) = 0" />, zero-gating the step reward to 0.00 and triggering Critic self-correction.
-                </span>
-              }
-              formula="R_{\text{step}} = \max(0,\, r_{\text{task}} - \text{cost}) \cdot \left(\frac{\text{AIS}}{1000}\right) \cdot \mathbb{I}(\text{compliant})"
-              icon={<ShieldCheck size={20} />}
-              accent="var(--success, #10b981)"
-            />
-          </div>
-        </div>
-
         {/* ── Closed-Loop Control Zone & Reward Telemetry ── */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           <SectionLabel>Live Closed-Loop Action Governor &amp; Reward Telemetry</SectionLabel>
           <AISClosedLoopRewardCard resource={rewardResource} />
-        </div>
-
-        {/* ── Closed-Loop Reward Architecture & Steering Diagrams ── */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-            <SectionLabel>Closed-Loop Reward Architecture &amp; Steering Diagrams</SectionLabel>
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              {[
-                { id: 'steering', label: 'In-Band Steering Loop', icon: <Network size={13} /> },
-                { id: 'zones', label: 'Control Zones State Machine', icon: <ShieldCheck size={13} /> },
-                { id: 'test_time', label: 'Test-Time vs Weights RL', icon: <GitFork size={13} /> },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveDiagram(tab.id as any)}
-                  className={`btn-xs ${activeDiagram === tab.id ? 'primary-button' : 'secondary-button'}`}
-                  style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.7rem' }}
-                >
-                  {tab.icon}
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <MermaidDiagram
-            source={DIAGRAMS[activeDiagram].source}
-            title={DIAGRAMS[activeDiagram].title}
-            description={DIAGRAMS[activeDiagram].description}
-          />
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-          <SectionLabel>Interactive Explorer</SectionLabel>
-          <AisSimulator />
         </div>
 
         {/* ── Interactive Radar Section (Conditional) ───────────────── */}
@@ -417,6 +300,7 @@ export function AisPage() {
                   Reputation checks analyze alignment margins across stability (entropy control), human-in-the-loop validation (grounding), TEE checks, and economic commitments.
                 </div>
 
+                {aisError && <div style={{ fontSize: '0.75rem', color: 'var(--warning)' }}>{aisError}</div>}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', padding: '6px 0', borderBottom: '1px solid var(--glass-border)' }}>
                     <span style={{ color: 'var(--text-muted)' }}>Focused Agent Alias</span>
@@ -428,12 +312,12 @@ export function AisPage() {
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', padding: '6px 0', borderBottom: '1px solid var(--glass-border)' }}>
                     <span style={{ color: 'var(--text-muted)' }}>Agent Integrity Score (AIS)</span>
-                    <span style={{ fontWeight: 700, color: 'var(--theme-accent)' }}>{selectedAgent?.current_ais != null ? `${selectedAgent.current_ais.toFixed(1)} / 1000` : 'No reading yet'}</span>
+                    <span style={{ fontWeight: 700, color: 'var(--theme-accent)' }}>{aisData?.ais != null ? `${Number(aisData.ais).toFixed(1)} / 1000` : 'No reading yet'}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', padding: '6px 0', borderBottom: '1px solid var(--glass-border)' }}>
                     <span style={{ color: 'var(--text-muted)' }}>ZK Proof Boost</span>
-                    <span style={{ color: selectedAgent.tee_verified ? 'var(--success)' : 'var(--text-muted)' }}>
-                      {selectedAgent.tee_verified ? 'VERIFIED (bb)' : 'NOT BOOSTED'}
+                    <span style={{ color: aisData?.zk_boost > 1 ? 'var(--success)' : 'var(--text-muted)' }}>
+                      {aisData ? (aisData.zk_boost > 1 ? 'VERIFIED (bb)' : 'NOT BOOSTED') : 'Not reported'}
                     </span>
                   </div>
                 </div>
@@ -529,6 +413,132 @@ export function AisPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', marginTop: 'var(--space-4)' }}>
           {showTelemetry && <TelemetryPanel />}
         </div>
+        {/* ── Informational: formulas & architecture (collapsed by default) ── */}
+        <div style={{ border: '1px solid var(--glass-border)', background: 'var(--bg-card)' }}>
+          <button
+            type="button"
+            aria-expanded={showInfo}
+            onClick={() => setShowInfo(!showInfo)}
+            style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px', background: 'transparent', border: 'none', color: 'var(--text-primary)', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 700, textAlign: 'left' }}
+          >
+            <span>About AIS — formulas &amp; architecture (informational)</span>
+            <span aria-hidden>{showInfo ? '▾ Hide' : '▸ Show'}</span>
+          </button>
+          {showInfo && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', padding: '0 16px 16px' }}>
+        {/* ── Mathematical Definitions Section ──
+            Formulas verbatim from integrity-oracle/scoring-core/src/lib.rs -- the ONLY
+            place AIS is computed anywhere in the protocol (see that file's own top
+            docstring). Every consumer, including this page, reads the oracle's
+            GET /v1/agent/{id}/ais rather than re-deriving this math independently.
+            A single grid (not a 4-card grid plus a separately-styled sibling) so the
+            "Overall AIS" formula reads as the section's conclusion, not a bolted-on
+            afterthought -- it spans both columns via `span`. Explicit 2 columns (not
+            auto-fit) so 4 cards never orphan a lone card on its own half-empty row. */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          <SectionLabel>AIS Component Formulas</SectionLabel>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', gap: 'var(--space-6)' }}>
+            <FormulaCard
+              title="Stability (Entropy)"
+              description={<span>Gaussian-style decay over reported task-performance variance <InlineMath math="v" />. Small variance barely moves the score; unbounded variance saturates toward 0.</span>}
+              formula="S_{\text{entropy}}(v) = 1000 \cdot e^{-1.5 v^2}"
+              icon={<Sigma size={20} />}
+              accent="var(--accent, var(--accent))"
+            />
+            <FormulaCard
+              title="Grounding (Human Oversight)"
+              description={<span>Linear in the Human Grounding Index <InlineMath math="h \in [0,1]" /> -- the fraction of the agent's actions in the period checked against real human-in-the-loop feedback.</span>}
+              formula="S_{\text{grounding}}(h) = 1000 \cdot \text{clamp}(h, 0, 1)"
+              icon={<CheckCircle2 size={20} />}
+              accent="var(--success, var(--success))"
+            />
+            <FormulaCard
+              title="Sacrifice (Compute Commitment)"
+              description={<span>Log-scale over the oracle's re-derived verified compute-hours proxy <InlineMath math="g" />, saturating at 1000 hours so a whale can't simply out-spend a trust signal.</span>}
+              formula="S_{\text{sacrifice}}(g) = 1000 \cdot \min\!\left(\frac{\log_{10}(g+1)}{3}, 1\right)"
+              icon={<Clock size={20} />}
+              accent="var(--warning, var(--warning))"
+            />
+            <FormulaCard
+              title="Compliance"
+              description={<span>Linear inverse of the policy-flagged action ratio <InlineMath math="p \in [0,1]" /> from the BCC/OPA pipeline -- 0 flags scores 1000, every action flagged scores 0.</span>}
+              formula="S_{\text{compliance}}(p) = 1000 \cdot (1 - p)"
+              icon={<Zap size={20} />}
+              accent="var(--accent, var(--accent))"
+            />
+            <FormulaCard
+              span
+              title="Overall Agent Integrity Score -- a weighted GEOMETRIC mean, not arithmetic"
+              description={
+                <span>
+                  Default weights <InlineMath math="w_E{=}0.30, w_G{=}0.30, w_S{=}0.20, w_C{=}0.20" /> (sum to 1.0).{' '}
+                  <InlineMath math="\gamma_{\text{ZK}} = 1.15" /> only when a real Barretenberg proof verified this
+                  period, else <InlineMath math="1.0" />. Because it's a product of powers, not a sum, any single
+                  zero component raises the whole product to zero -- a strong entropy/grounding/compliance score
+                  cannot compensate for sacrifice never being reported. That's the exact reason the network's own
+                  dogfooding agent read AIS 0.0 for weeks (see scoring-core's own regression test,{' '}
+                  <code style={{ fontSize: '0.7rem' }}>any_single_zero_component_annihilates_ais</code>).
+                </span>
+              }
+              formula="\text{AIS} = S_{\text{entropy}}^{\,w_E} \cdot S_{\text{grounding}}^{\,w_G} \cdot S_{\text{sacrifice}}^{\,w_S} \cdot S_{\text{compliance}}^{\,w_C} \cdot \gamma_{\text{ZK}}"
+              icon={<Shield size={20} />}
+              accent="var(--theme-accent)"
+            />
+            <FormulaCard
+              span
+              title="Closed-Loop Reward Function (Multiplicative v2) -- Inference-Time Steering"
+              description={
+                <span>
+                  Synchronous in-band reward function evaluated on every candidate tool step to steer agent exploration without modifying model weights.
+                  Non-compliant or unauthorized actions (violating security boundary invariants or policies) immediately set <InlineMath math="\mathbb{I}(\text{compliant}) = 0" />, zero-gating the step reward to 0.00 and triggering Critic self-correction.
+                </span>
+              }
+              formula="R_{\text{step}} = \max(0,\, r_{\text{task}} - \text{cost}) \cdot \left(\frac{\text{AIS}}{1000}\right) \cdot \mathbb{I}(\text{compliant})"
+              icon={<ShieldCheck size={20} />}
+              accent="var(--success, #10b981)"
+            />
+          </div>
+        </div>
+
+        {/* ── Closed-Loop Reward Architecture & Steering Diagrams ── */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+            <SectionLabel>Closed-Loop Reward Architecture &amp; Steering Diagrams</SectionLabel>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {[
+                { id: 'steering', label: 'In-Band Steering Loop', icon: <Network size={13} /> },
+                { id: 'zones', label: 'Control Zones State Machine', icon: <ShieldCheck size={13} /> },
+                { id: 'test_time', label: 'Test-Time vs Weights RL', icon: <GitFork size={13} /> },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveDiagram(tab.id as any)}
+                  className={`btn-xs ${activeDiagram === tab.id ? 'primary-button' : 'secondary-button'}`}
+                  style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.7rem' }}
+                >
+                  {tab.icon}
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <MermaidDiagram
+            source={DIAGRAMS[activeDiagram].source}
+            title={DIAGRAMS[activeDiagram].title}
+            description={DIAGRAMS[activeDiagram].description}
+          />
+        </div>
+
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          <SectionLabel>Interactive Explorer — simulator (hypothetical, not live evidence)</SectionLabel>
+          <AisSimulator />
+        </div>
+
       </div>
 
       {/* Dynamic Telemetry Modal */}

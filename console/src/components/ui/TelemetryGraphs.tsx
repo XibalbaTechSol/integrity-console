@@ -22,6 +22,7 @@ export const TelemetryGraphs = () => {
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedAgents, setSelectedAgents] = useState<string[]>([]);
+  const [fetchFailed, setFetchFailed] = useState(false);
 
   // Default to the real telemetry metrics the oracle actually reports.
   const [selectedMetrics, setSelectedMetrics] = useState<string[]>(['performance_variance', 'hgi_raw']);
@@ -34,6 +35,7 @@ export const TelemetryGraphs = () => {
   useEffect(() => {
     let cancelled = false;
     const fetchTelemetry = async () => {
+      let failures = 0;
       try {
         const perAgent = await Promise.all(
           agents.map((a) => {
@@ -46,7 +48,7 @@ export const TelemetryGraphs = () => {
               .then((events) =>
                 events.map((e) => ({ e, agent: label })),
               )
-              .catch(() => [] as { e: any; agent: string }[]);
+              .catch(() => { failures += 1; return [] as { e: any; agent: string }[]; });
           }),
         );
         const sorted = perAgent
@@ -68,6 +70,7 @@ export const TelemetryGraphs = () => {
         });
 
         if (cancelled) return;
+        setFetchFailed(agents.length > 0 && failures === agents.length);
         setData(formatted);
         const unique = Array.from(new Set(formatted.map((d) => d.agent)));
         setSelectedAgents((prev) => (prev.length === 0 ? (unique as string[]) : prev));
@@ -305,7 +308,7 @@ export const TelemetryGraphs = () => {
             </ResponsiveContainer>
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)', background: 'rgba(0,0,0,0.2)', borderRadius: 0, border: '1px dashed rgba(255,255,255,0.1)' }}>
-              Select at least one agent node to render telemetry streams.
+              {fetchFailed ? 'Telemetry unavailable: the Oracle could not be reached for any agent. Nothing is simulated.' : data.length === 0 ? 'No telemetry recorded yet for these agents.' : 'Select at least one agent node to render telemetry streams.'}
             </div>
           )}
         </div>
