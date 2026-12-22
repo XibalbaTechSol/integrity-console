@@ -101,12 +101,15 @@ export function toDeviceAgentStatus(a: ShieldFleetAgent): DeviceAgentStatus {
   const seen = [
     ...((a.devices || []).map(d => d.last_seen_at).filter(Boolean) as string[]),
     ...(a.last_seen_at ? [a.last_seen_at] : []),
+    ...(a.oracle_last_telemetry_at ? [a.oracle_last_telemetry_at] : []),
   ].sort();
   const liveness = (a.liveness_state || '').toLowerCase();
   const status: DeviceAgentStatus['status'] =
-    liveness === 'enforcing' || liveness === 'active' || liveness === 'idle' || liveness === 'quarantined'
-      ? (liveness as DeviceAgentStatus['status'])
-      : 'unknown';
+    liveness.startsWith('enforcing') ? 'enforcing'
+      : liveness.startsWith('active') ? 'active'
+        : liveness.startsWith('idle') || liveness.startsWith('stale') ? 'idle'
+          : liveness.startsWith('quarantined') ? 'quarantined'
+            : 'unknown';
   const harness = a.harness
     ? (HARNESS_LABELS[a.harness] || a.harness.replace(/Harness$/, '').toLowerCase())
     : 'not reported';
@@ -125,7 +128,7 @@ export function toDeviceAgentStatus(a: ShieldFleetAgent): DeviceAgentStatus {
     status,
     lastSeen: seen.length ? seen[seen.length - 1] : null,
     ed25519Fingerprint: a.agent_id,
-    verificationTier: undefined,
+    verificationTier: typeof a.verification_tier === 'number' ? a.verification_tier : undefined,
     ethAddress: a.controller || a.wallet_address || undefined,
     registrationStatus: a.registration_status,
     membershipState: a.membership_state,
@@ -306,30 +309,3 @@ export async function runProtocolDoctor(): Promise<ProtocolDoctorCheck[]> {
 
   return checks;
 }
-
-export function generateSampleAnchors(count = 8): AnchoredBehaviorRecord[] {
-  const records: AnchoredBehaviorRecord[] = [];
-  const baseTimestamp = Date.now() - count * 1800000;
-
-  for (let i = 0; i < count; i++) {
-    const epoch = 1042 + i;
-    const time = new Date(baseTimestamp + i * 1800000).toISOString();
-    records.push({
-      id: `anchor-${epoch}`,
-      agentId: 'did:integrity:agent:g6r7tjfcwabqa4wgt6w5gdgxtu',
-      agentHandle: 'agy',
-      epoch,
-      merkleRoot: '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
-      leafCount: 32 + (i * 7) % 60,
-      transactionHash: '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
-      blockNumber: 45290120 + i * 900,
-      chain: 'Base Sepolia (84532)',
-      timestamp: time,
-      status: 'anchored',
-      integrityProofType: i % 2 === 0 ? 'merkle-v1' : 'snark-zkp',
-    });
-  }
-
-  return records.reverse();
-}
-
