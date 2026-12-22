@@ -33,7 +33,7 @@ re-invent it.
 `/fleet` redirects to `/identity`; the identity hub's "Agent fleet" tab is the
 evidence table, not a second roster.
 
-## Identity axes (ontology v0.6)
+## Identity axes (ontology v0.7)
 
 - **Subject vs credential.** `agent_id` is the durable subject
   (`did:integrity:agent:<26 base32>`, `SubjectId`) or a v1 key pointer
