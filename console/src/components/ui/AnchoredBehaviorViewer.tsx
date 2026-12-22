@@ -10,6 +10,7 @@ import {
 } from '../../services/deviceAgents';
 import { baseSepoliaEvents } from '../../services/baseSepoliaEvents';
 import { EXPLORER_URL } from '../../constants';
+import { ViewToggle, useViewMode } from './ViewToggle';
 
 export function AnchoredBehaviorViewer() {
   const [activeTab, setActiveTab] = useState<'anchors' | 'bcc-intents'>('anchors');
@@ -19,6 +20,7 @@ export function AnchoredBehaviorViewer() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [liveBlockNumber, setLiveBlockNumber] = useState<number>(0);
   const [isLiveListening, setIsLiveListening] = useState(true);
+  const [viewMode, setViewMode] = useViewMode('anchors-bcc', 'list');
 
   const loadData = () => {
     setIsRefreshing(true);
@@ -156,6 +158,7 @@ export function AnchoredBehaviorViewer() {
 
         {/* Filter, Event Listener Status and Refresh */}
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <ViewToggle mode={viewMode} onChange={setViewMode} label="Anchors and BCC" />
           <div className="flex items-center space-x-1.5 px-2.5 py-1 text-xs font-mono bg-[#111827] border border-[#374151] text-[#9CA3AF]">
             <Radio className="w-3.5 h-3.5 text-[#10B981] animate-pulse" />
             <span>RPC 84532 LISTENER ACTIVE</span>
@@ -187,7 +190,27 @@ export function AnchoredBehaviorViewer() {
       </div>
 
       {/* Main Content Area */}
-      {activeTab === 'anchors' ? (
+      {viewMode === 'cards' ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>
+          {activeTab === 'anchors' ? filteredAnchors.map(anchor => (
+            <div key={anchor.id} style={{ background: '#0d1117', border: '1px solid #30363d', padding: '1rem', fontFamily: 'monospace', fontSize: '0.8rem', color: '#c9d1d9' }}>
+              <div style={{ color: '#00e5ff', fontWeight: 700 }}>Epoch #{anchor.epoch} · @{anchor.agentHandle}</div>
+              <div style={{ color: '#8b949e', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', margin: '0.4rem 0' }} title={anchor.merkleRoot}>{anchor.merkleRoot}</div>
+              <div>{anchor.leafCount} leaves · {anchor.integrityProofType.toUpperCase()}</div>
+              <div style={{ color: '#8b949e' }}>{new Date(anchor.timestamp).toLocaleString()}</div>
+              {anchor.transactionHash && <a href={`${EXPLORER_URL}/tx/${anchor.transactionHash}`} target="_blank" rel="noopener noreferrer" style={{ color: '#58a6ff' }}>Verify on explorer</a>}
+            </div>
+          )) : filteredIntents.map(intent => (
+            <div key={intent.id} style={{ background: '#0d1117', border: '1px solid #30363d', padding: '1rem', fontFamily: 'monospace', fontSize: '0.8rem', color: '#c9d1d9' }}>
+              <div style={{ color: intent.authorized ? '#34d399' : '#f87171', fontWeight: 700 }}>{intent.authorized ? 'ALLOWED' : 'BLOCKED'} · @{intent.agentHandle}</div>
+              <div style={{ color: '#58a6ff', margin: '0.4rem 0' }}>{intent.intentType}</div>
+              <div>{intent.action}</div>
+              <div style={{ color: '#8b949e' }}>{intent.reason} · nonce #{intent.nonce}</div>
+              <div style={{ color: '#8b949e' }}>{new Date(intent.timestamp).toLocaleString()}</div>
+            </div>
+          ))}
+        </div>
+      ) : activeTab === 'anchors' ? (
         <div style={{
           background: '#0d1117', border: '1px solid #30363d', borderRadius: 0, overflow: 'hidden'
         }}>

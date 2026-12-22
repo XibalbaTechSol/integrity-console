@@ -1,5 +1,6 @@
 import { RefreshCw } from 'lucide-react';
 import { useFleet } from '../../context/FleetContext';
+import { ViewToggle, useViewMode } from '../ui/ViewToggle';
 
 const short = (value: string, start = 14, end = 8) =>
   value.length <= start + end + 1 ? value : `${value.slice(0, start)}…${value.slice(-end)}`;
@@ -12,6 +13,7 @@ const short = (value: string, start = 14, end = 8) =>
  */
 export function FleetEvidenceTable() {
   const { agents, loading, error, refresh } = useFleet();
+  const [viewMode, setViewMode] = useViewMode('fleet-evidence', 'list');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -19,6 +21,8 @@ export function FleetEvidenceTable() {
         <span style={{ fontSize: '0.9rem', color: '#94a3b8' }}>
           Fleet projection for this account ({loading ? 'loading…' : `${agents.length} memberships`})
         </span>
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+        <ViewToggle mode={viewMode} onChange={setViewMode} label="Fleet evidence" />
         <button
           onClick={refresh}
           style={{
@@ -29,6 +33,7 @@ export function FleetEvidenceTable() {
         >
           <RefreshCw size={13} /> Refresh
         </button>
+        </div>
       </div>
 
       {error && (
@@ -37,7 +42,23 @@ export function FleetEvidenceTable() {
         </div>
       )}
 
-      {!error && (
+      {!error && viewMode === 'cards' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>
+          {agents.map(agent => (
+            <div key={agent.id} style={{ border: '1px solid rgba(255,255,255,0.08)', background: 'rgba(15,23,42,0.6)', padding: '1rem', fontSize: '0.8rem', color: '#cbd5e1' }}>
+              <div style={{ color: '#f8fafc', fontWeight: 700, fontFamily: 'monospace' }}>{agent.handle || agent.name}{agent.synthetic && <span style={{ color: '#fbbf24' }}> · SYNTHETIC</span>}</div>
+              <div style={{ color: '#38bdf8', fontFamily: 'monospace', fontSize: '0.72rem', margin: '0.35rem 0' }} title={agent.id}>{short(agent.id)}</div>
+              <div>Placement: {agent.deploymentScope} · {agent.didClass || 'DID class not reported'}</div>
+              <div>Passport: {agent.erc8004Identities.length ? agent.erc8004Identities.map(c => `#${c.token_id} (${c.binding_state.replace('Binding', '')})`).join(', ') : 'none'}</div>
+              <div>Custody: {agent.passportOwner ? `custodian ${agent.passportOwner.slice(0,6)}…${agent.passportOwner.slice(-4)}` : agent.agentWallet ? `wallet ${agent.agentWallet.slice(0,6)}…${agent.agentWallet.slice(-4)}` : 'not reported'}</div>
+              <div>Registration: {agent.registrationStatus} · oracle {agent.oracleRegistered ? 'registered' : 'not reported'}</div>
+              <div>Liveness: {agent.livenessState || 'unknown'} · Evidence: {agent.assertedBy || agent.sources.join(', ') || 'not reported'}</div>
+            </div>
+          ))}
+          {!loading && agents.length === 0 && <div style={{ color: '#94a3b8' }}>No memberships projected for this account.</div>}
+        </div>
+      )}
+      {!error && viewMode === 'list' && (
         <div style={{ overflowX: 'auto', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
             <thead>

@@ -16,12 +16,61 @@ import {
   Wifi
 } from 'lucide-react';
 import { fetchFleetProjection, DeviceAgentStatus } from '../../services/deviceAgents';
+import { ViewToggle, useViewMode } from './ViewToggle';
 import { shieldTelemetry, ShieldResourcesSnapshot, ShieldDaemonProbe } from '../../services/shieldTelemetry';
 
 interface DeviceAgentsRosterProps {
   onStakeAgent?: (agent: DeviceAgentStatus) => void;
   onViewAnchors?: (agentId: string) => void;
 }
+
+
+const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+/**
+ * Custody, stated without contradiction: an ERC-8004 passport is held by a
+ * cryptographic account (its NFT owner/custodian), which may differ from the
+ * agent's own wallet and from the Oracle controller. Show each reported role;
+ * never claim "no wallet" beside a verified passport.
+ */
+const CustodyPanel: React.FC<{ agent: DeviceAgentStatus }> = ({ agent }) => {
+  const rows: Array<[string, string | undefined]> = [
+    ['Agent wallet', agent.agentWallet],
+    ['Passport custodian', agent.passportOwner],
+    ['Controller', agent.controller],
+  ];
+  const seen = new Set<string>();
+  const shown = rows.filter(([, addr]) => {
+    if (!addr || seen.has(addr.toLowerCase())) return false;
+    seen.add(addr.toLowerCase());
+    return true;
+  });
+  const hasPassport = agent.erc8004Identities.length > 0;
+  if (shown.length === 0) {
+    return (
+      <span className="text-[#64748B]">
+        {hasPassport
+          ? 'Passport on chain — custodian address not reported by projection'
+          : 'No on-chain account reported'}
+      </span>
+    );
+  }
+  return (
+    <div className="space-y-0.5">
+      {shown.map(([label, addr]) => (
+        <a key={label} href={`https://sepolia.basescan.org/address/${addr}`} target="_blank" rel="noreferrer"
+           className="flex items-center gap-1.5 text-[#94A3B8] hover:text-[#4A9EFF] transition-colors" title={addr}>
+          <span className="text-[#64748B] w-32 shrink-0">{label}:</span>
+          <span className="text-white">{shortAddr(addr!)}</span>
+          <ExternalLink className="w-3 h-3 text-[#64748B]" />
+        </a>
+      ))}
+      {hasPassport && !agent.agentWallet && (
+        <div className="text-[10px] text-[#64748B]">No separate agent wallet reported — passport held by custodian above.</div>
+      )}
+    </div>
+  );
+};
 
 export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
   onStakeAgent,
@@ -36,6 +85,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [liveResources, setLiveResources] = useState<ShieldResourcesSnapshot | null>(null);
   const [daemonProbe, setDaemonProbe] = useState<ShieldDaemonProbe | null>(null);
+  const [viewMode, setViewMode] = useViewMode('device-agents', 'cards');
 
   useEffect(() => {
     // Initial probe
@@ -185,6 +235,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
             </button>
           </div>
 
+          <ViewToggle mode={viewMode} onChange={setViewMode} label="Device agents" />
           <button
             onClick={handleRefresh}
             disabled={isRefreshing}
@@ -207,6 +258,36 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
           No agents are associated with this account yet. Enroll a device (its bound agent appears here automatically) or add a fleet membership for this tenant.
         </div>
       )}
+      {viewMode === 'list' ? (
+        <div className="bg-[#121820] border border-[#232F3E] overflow-x-auto">
+          <table className="w-full text-xs font-mono">
+            <thead>
+              <tr className="text-left text-[#64748B] uppercase text-[10px] border-b border-[#1E2836]">
+                <th className="p-2.5">Agent</th><th className="p-2.5">DID</th><th className="p-2.5">Scope</th>
+                <th className="p-2.5">ERC-8004</th><th className="p-2.5">Custody</th><th className="p-2.5">Liveness</th>
+                <th className="p-2.5">Last seen</th><th className="p-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredAgents.map(agent => (
+                <tr key={agent.id} className="border-b border-[#1E2836]/60 text-[#CBD5E1] hover:bg-[#161E29]">
+                  <td className="p-2.5"><span className="text-white font-semibold">{agent.name}</span> <span className="text-[#64748B]">@{agent.handle}</span></td>
+                  <td className="p-2.5 text-[#38BDF8]" title={agent.id}>{agent.id.slice(0, 22)}…{agent.id.slice(-6)}</td>
+                  <td className="p-2.5">{agent.deploymentScope}</td>
+                  <td className="p-2.5">{agent.erc8004Identities.length ? agent.erc8004Identities.map(c => `#${c.token_id}`).join(', ') : 'none'}</td>
+                  <td className="p-2.5"><CustodyPanel agent={agent} /></td>
+                  <td className="p-2.5">{agent.livenessState || 'unknown'}</td>
+                  <td className="p-2.5">{agent.lastSeen || 'Not reported'}</td>
+                  <td className="p-2.5 text-right whitespace-nowrap">
+                    {onViewAnchors && <button onClick={() => onViewAnchors(agent.id)} className="px-2 py-1 border border-[#2B3B4E] text-[#94A3B8] hover:text-white mr-1">ANCHORS</button>}
+                    {onStakeAgent && <button onClick={() => onStakeAgent(agent)} className="px-2 py-1 border border-[#3B82F6] text-[#4A9EFF] hover:bg-[#3B82F6] hover:text-white">STAKE ITK</button>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {filteredAgents.map(agent => (
           <div
@@ -371,28 +452,6 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
                   <div className="text-sm font-bold text-white mt-0.5 truncate" title={agent.lastSeen || 'Not reported'}>
                     {agent.lastSeen || 'Not reported'}
                   </div>
-                  {agent.erc8004Identities.map(cred => {
-                    const colorCls = cred.binding_state === 'BindingVerified'
-                      ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                      : cred.binding_state === 'BindingRevoked'
-                        ? 'bg-rose-500/10 text-rose-300 border-rose-500/30'
-                        : 'bg-amber-500/10 text-amber-300 border-amber-500/30';
-                    const explorer = cred.chain_id === 84532
-                      ? `https://sepolia.basescan.org/token/${cred.registry}?a=${cred.token_id}`
-                      : undefined;
-                    return (
-                      <div key={`${cred.registry}:${cred.chain_id}:${cred.token_id}`} className={`text-[10px] font-mono px-1.5 py-0.5 border mt-1 ${colorCls}`}>
-                        {explorer ? (
-                          <a href={explorer} target="_blank" rel="noreferrer" className="hover:underline">
-                            ERC-8004 #{cred.token_id}
-                          </a>
-                        ) : (
-                          <span>ERC-8004 #{cred.token_id}</span>
-                        )}
-                        {' '}· c{cred.chain_id} · {cred.binding_state.replace('Binding', '')}
-                      </div>
-                    );
-                  })}
                 </div>
               </div>
             </div>
@@ -400,22 +459,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
             {/* Wallet & Action Bar */}
             <div className="border-t border-[#1E2836] pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="text-xs font-mono">
-                {agent.ethAddress ? (
-                  <a
-                    href={`https://sepolia.basescan.org/address/${agent.ethAddress}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[#94A3B8] hover:text-[#4A9EFF] flex items-center space-x-1 transition-colors"
-                  >
-                    <span>Wallet:</span>
-                    <span className="text-white">
-                      {agent.ethAddress.slice(0, 6)}...{agent.ethAddress.slice(-4)}
-                    </span>
-                    <ExternalLink className="w-3 h-3 text-[#64748B]" />
-                  </a>
-                ) : (
-                  <span className="text-[#64748B]">No Sovereign Wallet bound</span>
-                )}
+                <CustodyPanel agent={agent} />
               </div>
 
               <div className="flex items-center space-x-2">
@@ -443,6 +487,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 };
