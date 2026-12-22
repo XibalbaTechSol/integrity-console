@@ -70,21 +70,6 @@ export interface AnchoredBehaviorRecord {
   integrityProofType: 'merkle-v1' | 'snark-zkp' | 'sha256-tree';
 }
 
-export interface BccIntentAuditLog {
-  id: string;
-  timestamp: string;
-  agentId: string;
-  agentHandle: string;
-  intentType: string;
-  action: string;
-  intendedStateHash: string;
-  authorized: boolean;
-  enforced: boolean;
-  shadowWouldDeny: boolean;
-  reason: string;
-  nonce: number;
-  chainId: number;
-}
 
 export interface ProtocolDoctorCheck {
   id: string;
@@ -348,36 +333,3 @@ export function generateSampleAnchors(count = 8): AnchoredBehaviorRecord[] {
   return records.reverse();
 }
 
-export function generateSampleBccIntents(count = 10): BccIntentAuditLog[] {
-  const intents: BccIntentAuditLog[] = [];
-  const actions = [
-    { type: 'TOOL_EXECUTION', action: 'run_command: git status', pass: true, reason: 'POLICY_ALLOW_LOCAL_READ' },
-    { type: 'TOOL_EXECUTION', action: 'file_write: /etc/hosts', pass: false, reason: 'BCC_SECURITY_DENY: Path restricted' },
-    { type: 'API_DISPATCH', action: 'http_egress: api.github.com', pass: true, reason: 'POLICY_ALLOW_EGRESS_WHITELIST' },
-    { type: 'CRYPTO_TRANSFER', action: 'contract_call: transfer(0.5 ITK)', pass: true, reason: 'POLICY_ALLOW_WITHIN_BUDGET' },
-    { type: 'MEMORY_ANCHOR', action: 'cortex: anchor_session_root', pass: true, reason: 'POLICY_ALLOW_PROVENANCE_SYNC' },
-    { type: 'TOOL_EXECUTION', action: 'cli: sudo rm -rf /', pass: false, reason: 'BCC_CRITICAL_DENY: Prohibited operation' },
-  ];
-
-  const now = Date.now();
-  for (let i = 0; i < count; i++) {
-    const act = actions[i % actions.length];
-    intents.push({
-      id: `intent-${1000 + i}`,
-      timestamp: new Date(now - i * 60000).toISOString(),
-      agentId: 'did:integrity:agent:g6r7tjfcwabqa4wgt6w5gdgxtu',
-      agentHandle: 'agy',
-      intentType: act.type,
-      action: act.action,
-      intendedStateHash: '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
-      authorized: act.pass,
-      enforced: true,
-      shadowWouldDeny: !act.pass,
-      reason: act.reason,
-      nonce: 1797052000 + i,
-      chainId: BASE_SEPOLIA_CHAIN_ID,
-    });
-  }
-
-  return intents;
-}
