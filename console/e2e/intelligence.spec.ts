@@ -30,6 +30,9 @@ test.describe('/intelligence -> /ais (AisPage)', () => {
     // matched what the oracle actually computes (see AisPage.tsx's own comment on
     // the fix). "Compliance" was previously untested entirely.
     await page.goto('/intelligence');
+    // Formulas/diagrams are informational and collapsed by default; live
+    // radar/telemetry come first, simulator last.
+    await page.getByRole('button', { name: /About AIS/ }).click();
     const titles = ['Stability (Entropy)', 'Grounding (Human Oversight)', 'Sacrifice (Compute Commitment)', 'Compliance', 'Overall Agent Integrity Score'];
     for (const title of titles) {
       await expect(page.getByRole('heading', { name: title })).toBeVisible();
@@ -59,6 +62,7 @@ test.describe('/intelligence -> /ais (AisPage)', () => {
     // of the block formula box.
     await page.goto('/intelligence');
     const overallCard = page.getByRole('heading', { name: 'Overall Agent Integrity Score' }).locator('../..');
+    await page.getByRole('button', { name: /About AIS/ }).click();
     const overallFormulaBox = overallCard.locator('.thin-scrollbar-x');
     await expect(overallFormulaBox).toBeVisible();
     const scrollLeft = await overallFormulaBox.evaluate((el) => el.scrollLeft);
