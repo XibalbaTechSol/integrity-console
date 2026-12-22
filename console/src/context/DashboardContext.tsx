@@ -65,6 +65,8 @@ export interface Agent {
   writable?: boolean;
   namespace_key?: string;
   namespace_state?: 'cortex' | 'unavailable';
+  memory_count?: number | null;
+  verification_tier_known?: boolean;
 }
 
 export interface ApiKey {
@@ -125,6 +127,8 @@ function agentFromSummary(s: AgentSummary): Agent {
     name: s.name ?? null,
     alias: s.handle ?? s.name ?? null,
     verification_tier: s.verification_tier,
+    verification_tier_known: true,
+    memory_count: null,
     namespace_state: 'unavailable',
   };
 }
@@ -132,6 +136,7 @@ function agentFromSummary(s: AgentSummary): Agent {
 function agentFromOwnedRecord(record: { agent_did: string; live_data: Record<string, unknown> | null }): Agent {
   const live = record.live_data;
   const verificationTier = typeof live?.verification_tier === 'number' ? live.verification_tier : 0;
+  const verificationTierKnown = typeof live?.verification_tier === 'number';
   // userapi's oracle_client.py forwards Oracle's GET /v1/agent/{id} response verbatim as
   // live_data, so its `handle` field (the Oracle-local XNS directory -- see migration
   // 0022) is already here with no userapi change needed. Prefer it for display over the
@@ -144,6 +149,8 @@ function agentFromOwnedRecord(record: { agent_did: string; live_data: Record<str
     name: null,
     alias: handle,
     verification_tier: verificationTier,
+    verification_tier_known: verificationTierKnown,
+    memory_count: null,
     namespace_state: 'unavailable',
   };
 }
@@ -273,6 +280,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 id: workspace.agent_id,
                 eth_address: workspace.agent_id,
                 verification_tier: 0,
+                verification_tier_known: false,
               };
               return {
                 ...base,
@@ -286,6 +294,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 store_access: workspace.store_access,
                 writable: workspace.writable,
                 namespace_key: `${workspace.store_id}:${workspace.agent_id}`,
+                memory_count: typeof workspace.memories === 'number' ? workspace.memories : null,
                 namespace_state: 'cortex' as const,
               };
             });

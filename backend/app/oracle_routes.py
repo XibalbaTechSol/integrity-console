@@ -411,8 +411,15 @@ async def get_agent_vc(agent_id: str, pool: asyncpg.Pool = Depends(get_pool)) ->
 
 
 @router.get("/v1/agent/{agent_id}/erc8004")
-async def get_agent_erc8004(agent_id: str) -> None:
-    return None
+async def get_agent_erc8004(agent_id: str, settings: Settings = Depends(get_settings)) -> Any:
+    """ERC-8004 binding from the real Oracle. 404 means no binding (null);
+    unreachable Oracle is 503 -- never a stub null that reads as Tier 0."""
+    live = await oracle_client.oracle_get(f"/v1/agent/{agent_id}/erc8004", settings)
+    if live.status == 200:
+        return live.body
+    if live.status == 404:
+        return None
+    raise HTTPException(status_code=503, detail=live.error or f"oracle returned HTTP {live.status}")
 
 
 @router.get("/v1/agent/{agent_id}/handle")
@@ -791,7 +798,7 @@ async def cortex_bridge_status(
 ) -> dict[str, Any]:
     snap = await _load_cortex_db(pool, settings)
     if snap is None:
-        return {"status": "online", "memories": 0}
+        return {"status": "unavailable", "available": False, "memories": None, "memory_count": None, "sessions": None, "entities": None, "relations": None}
     conn = sqlite3.connect(str(snap))
     try:
         if _is_super_cortex_schema(conn):
@@ -806,6 +813,8 @@ async def cortex_bridge_status(
             r_cnt = conn.execute("SELECT COUNT(*) FROM relations").fetchone()[0]
         return {
             "status": "online",
+            "available": True,
+            "memory_count": m_cnt,
             "profile_id": settings.cortex_tenant_id.strip() or None,
             "memories": m_cnt,
             "sessions": s_cnt,
@@ -927,13 +936,13 @@ async def cortex_bridge_agents(
 ) -> dict[str, Any]:
     snap = await _load_cortex_db(pool, settings)
     if snap is None:
-        return {"agents": [], "oracle_reachable": True}
+        return {"agents": [], "available": False, "oracle_reachable": False}
     try:
         tokens = await _load_sqlite_snapshot(pool, "cortex", "identity/ingest_tokens.sqlite3")
     except Exception:
         tokens = None  # identity snapshot is additive; the roster still serves without it
     agents = cortex_agent_roster(snap, tokens, settings.cortex_tenant_id.strip())
-    return {"agents": agents, "oracle_reachable": True, "primary_profile_id": settings.cortex_tenant_id.strip() or None}
+    return {"agents": agents, "available": True, "oracle_reachable": True, "primary_profile_id": settings.cortex_tenant_id.strip() or None}
 
 
 @router.get("/cortex-api/api/agent/{agent_id}/summary")
@@ -945,7 +954,7 @@ async def cortex_bridge_agent_summary(
 ) -> dict[str, Any]:
     snap = await _load_cortex_db(pool, settings)
     if snap is None:
-        return {"agent_id": agent_id, "memory_count": 0, "session_count": 0, "recent_memories": []}
+        return {"agent_id": agent_id, "available": False, "memory_count": None, "session_count": None, "recent_memories": []}
     conn = sqlite3.connect(str(snap))
     conn.row_factory = sqlite3.Row
     try:

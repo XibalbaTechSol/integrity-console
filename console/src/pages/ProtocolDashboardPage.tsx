@@ -75,6 +75,7 @@ export default function ProtocolDashboardPage() {
   const [ethBalance, setEthBalance] = useState<string | null>(null);
   const [onChainBalance, setOnChainBalance] = useState<OnChainBalance | null>(null);
   const [erc8004, setErc8004] = useState<Erc8004BindingDto | null>(null);
+  const [erc8004State, setErc8004State] = useState<'loading'|'loaded'|'unavailable'>('loading');
   const [provenance, setProvenance] = useState<ProvenanceEntryDto[]>([]);
   const [auditLog, setAuditLog] = useState<AuditLogEntryDto[]>([]);
   const [cortex, setCortex] = useState<StoreStatus | null>(null);
@@ -110,6 +111,7 @@ export default function ProtocolDashboardPage() {
     setEthBalance(null);
     setOnChainBalance(null);
     setErc8004(null);
+    setErc8004State('loading');
     setProvenance([]);
     setAuditLog([]);
     setLoading(true);
@@ -140,7 +142,7 @@ export default function ProtocolDashboardPage() {
           }
         }
         if (walletRes.status === 'fulfilled') setWallet(walletRes.value);
-        if (ercRes.status === 'fulfilled') setErc8004(ercRes.value);
+        if (ercRes.status === 'fulfilled') { setErc8004(ercRes.value); setErc8004State('loaded'); } else setErc8004State('unavailable');
         if (provRes.status === 'fulfilled') setProvenance(provRes.value);
         if (auditRes.status === 'fulfilled') setAuditLog(auditRes.value);
         if (sessRes.status === 'fulfilled' && sessRes.value[0]) {
@@ -251,7 +253,15 @@ export default function ProtocolDashboardPage() {
                 Super-Cortex Fabric
               </div>
               <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#f8fafc' }}>
-                {cortex ? `${(cortex.memory_count ?? cortex.memories ?? 0).toLocaleString()} Memories` : 'Provenance Active'}
+                {selectedAgent?.namespace_state === 'unavailable'
+                  ? 'Namespace unavailable'
+                  : typeof selectedAgent?.memory_count === 'number'
+                    ? `${selectedAgent.memory_count.toLocaleString()} Memories`
+                    : cortex?.available === false
+                      ? 'Cortex unavailable'
+                      : cortex && typeof (cortex.memory_count ?? cortex.memories) === 'number'
+                        ? `${(cortex.memory_count ?? cortex.memories)!.toLocaleString()} Memories (store total)`
+                        : 'Memory count unavailable'}
               </div>
             </div>
           </div>
@@ -495,7 +505,17 @@ export default function ProtocolDashboardPage() {
             >
               <span style={{ color: 'var(--text-muted)' }}>Passport Status</span>
               <span style={{ color: erc8004?.binding_status === 'verified' ? '#4ade80' : '#f59e0b', fontWeight: 700 }}>
-                {erc8004?.binding_status === 'verified' ? 'Verified On-Chain' : 'Off-Chain Tier 0'}
+                {erc8004?.binding_status === 'verified'
+                  ? `Verified On-Chain${erc8004.agent_token_id ? ` · Token #${erc8004.agent_token_id}` : ''}`
+                  : erc8004State === 'unavailable'
+                    ? 'Passport unavailable'
+                    : erc8004State === 'loading'
+                      ? 'Checking passport…'
+                      : detail
+                        ? `Off-Chain · Tier ${detail.verification_tier}`
+                        : selectedAgent?.verification_tier_known
+                          ? `Off-Chain · Tier ${selectedAgent.verification_tier}`
+                          : 'Tier not reported'}
               </span>
             </div>
           </div>

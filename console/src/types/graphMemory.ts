@@ -106,8 +106,9 @@ export interface StoreStatus {
     integrity_check?: string;
     identity_mode?: string;
     db_path?: string;
-    memory_count?: number;
-    memories?: number;
+    available?: boolean;
+    memory_count?: number | null;
+    memories?: number | null;
     sessions?: number;
     entities?: number;
     relations?: number;
