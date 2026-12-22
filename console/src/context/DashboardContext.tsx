@@ -322,7 +322,6 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       : undefined;
     setSelectedAgentId((restored || agents[0]).id);
     // sharedScope is read once at mount; agents/selectedAgent drive re-runs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fleet.loading, agents, selectedAgent]);
 
   // Refresh the selected agent's live AIS once it's chosen, so downstream cards
