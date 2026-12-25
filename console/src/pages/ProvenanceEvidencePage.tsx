@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import deployments from '../deployments.baseSepolia.json';
@@ -11,7 +11,7 @@ import {
   Pill,
   UpstreamPill,
 } from '../components/v07/OntologyPrimitives';
-import { systemSnapshotApi, type OracleAgentBundle, type SystemSnapshot } from '../services/systemSnapshot';
+import { systemSnapshotApi, verifyContractBytecode, type OracleAgentBundle, type SystemSnapshot } from '../services/systemSnapshot';
 
 interface OutletCtx {
   snapshot: SystemSnapshot | null;
@@ -43,6 +43,13 @@ export function ProvenanceEvidencePage() {
   const prov = Array.isArray(bundle?.provenance) ? bundle.provenance : [];
   const auditLog = snapshot?.oracle?.audit_log || [];
   const singletons = Object.entries((deployments as { singletons?: Record<string, string> }).singletons || {});
+  const [registryCode, setRegistryCode] = useState<{ deployed: boolean; bytes: number; latencyMs: number; error: string | null } | null>(null);
+
+  useEffect(() => {
+    const addr = (deployments as { singletons?: Record<string, string> }).singletons?.XibalbaAgentRegistry;
+    if (!addr) return;
+    verifyContractBytecode(addr).then(setRegistryCode).catch(() => setRegistryCode(null));
+  }, []);
 
   return (
     <div>
@@ -135,7 +142,17 @@ export function ProvenanceEvidencePage() {
         <section className="ic-panel" style={{ marginBottom: 0 }}>
           <div className="ic-panel-head">
             <h3>Base Sepolia Deployed Singletons</h3>
-            <Pill tone="accent">chainId 84532</Pill>
+            <div className="ic-row">
+              {snapshot?.oracle?.directory?.block_number != null ? (
+                <Pill tone="ok">Block #{snapshot.oracle.directory.block_number.toLocaleString()}</Pill>
+              ) : null}
+              {registryCode ? (
+                <Pill tone={registryCode.deployed ? 'ok' : 'err'}>
+                  {registryCode.deployed ? `Registry ${registryCode.bytes.toLocaleString()}B (${registryCode.latencyMs}ms)` : 'Bytecode check failed'}
+                </Pill>
+              ) : null}
+              <Pill tone="accent">chainId 84532</Pill>
+            </div>
           </div>
           <div className="ic-table-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>
             <table className="ic-table">

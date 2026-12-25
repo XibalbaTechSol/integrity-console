@@ -125,6 +125,16 @@ export function AgentIdentityHubPage() {
           </p>
         </div>
         <div className="ic-row">
+          <select
+            className="ic-select mono"
+            aria-label="Select Shield tenant roster"
+            value={fleet.selectedTenant || fleet.tenantId || 'tenant-a'}
+            onChange={e => fleet.setSelectedTenant(e.target.value)}
+          >
+            {fleet.availableTenants.map(t => (
+              <option key={t} value={t}>tenant: {t}</option>
+            ))}
+          </select>
           <Pill tone="accent">ONTOLOGY v0.7.0</Pill>
           <button type="button" className="ic-btn ic-btn-sm" onClick={() => { fleet.refresh(); refreshSnapshot(true); }}>
             <RefreshCw size={12} /> Refresh

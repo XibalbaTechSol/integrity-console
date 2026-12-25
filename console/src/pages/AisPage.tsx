@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { useFleet } from '../context/FleetContext';
@@ -38,7 +38,7 @@ export function AisPage() {
 
   const simZone = simScore >= 750 ? 'GreenZone' : simScore >= 400 ? 'YellowZone' : 'RedZone';
 
-  const loadAgent = async (did: string) => {
+  const loadAgent = useCallback(async (did: string) => {
     setSelectedDid(did);
     if (!did) { setBundle(null); return; }
     setLoading(true);
@@ -58,7 +58,13 @@ export function AisPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!selectedDid && fleet.real.length > 0 && snapshot?.oracle?.ok) {
+      void loadAgent(fleet.real[0].id);
+    }
+  }, [selectedDid, fleet.real, snapshot?.oracle?.ok, loadAgent]);
 
   const leaderboard = snapshot?.oracle?.leaderboard || [];
   const ais = bundle?.ais;

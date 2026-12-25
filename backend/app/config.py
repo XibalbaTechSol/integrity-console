@@ -105,6 +105,10 @@ class Settings(BaseSettings):
         _require_tls_url("BCC_MIDDLEWARE_URL", self.bcc_middleware_url)
         _require_tls_url("CORTEX_URL", self.cortex_url)
         _require_tls_url("SHIELD_BACKEND_URL", self.shield_backend_url)
+        _require_tls_url("ORACLE_FALLBACK_URL", self.oracle_fallback_url)
+        _require_tls_url("BCC_FALLBACK_URL", self.bcc_fallback_url)
+        _require_tls_url("SHIELD_FALLBACK_URL", self.shield_fallback_url)
+        _require_tls_url("CORTEX_FALLBACK_URL", self.cortex_fallback_url)
         parts = urlsplit(self.database_url)
         host = parts.hostname or ""
         if parts.scheme not in ("postgresql", "postgres") or not host:
@@ -171,6 +175,14 @@ class Settings(BaseSettings):
     cortex_url: str = "https://cortex-managed-pilot.onrender.com"
     cortex_api_key: str = ""
     upstream_timeout_seconds: float = 8.0
+
+    # Optional explicit local/secondary fallback URLs (empty in production so
+    # Render remains the sole target unless an operator opts in). Loopback
+    # http:// is permitted; remote URLs must use https://.
+    oracle_fallback_url: str = ""
+    bcc_fallback_url: str = ""
+    shield_fallback_url: str = ""
+    cortex_fallback_url: str = ""
 
     # Live Shield control plane for bridge routes the snapshot cannot model
     # (the account fleet projection). Server-side only: the browser never

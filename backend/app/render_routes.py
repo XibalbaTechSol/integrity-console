@@ -29,6 +29,7 @@ from app.render_proxy import (
     cache_set,
     encode_did,
     safe_get,
+    safe_get_with_fallback,
     safe_request,
 )
 
@@ -71,18 +72,20 @@ async def oracle_live_health(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     base = settings.oracle_url.rstrip("/")
-    key = ("oracle_health", base)
+    fb_base = (settings.oracle_fallback_url or "").strip().rstrip("/")
+    key = ("oracle_health", base, fb_base)
     if not refresh:
         cached = cache_get(key)
         if cached is not None:
             return {**cached, "cached": True}
-    res = await safe_get(
+    res, fb_meta = await safe_get_with_fallback(
         f"{base}/healthz",
+        f"{fb_base}/healthz" if fb_base else "",
         timeout=settings.upstream_timeout_seconds,
         allow_plain_ok=True,
         client_factory=http_client_factory,
     )
-    payload = {**res.to_meta(), "cached": False}
+    payload = {**res.to_meta(), **fb_meta, "cached": False}
     cache_set(key, STATUS_CACHE_TTL, payload)
     return payload
 
@@ -259,13 +262,19 @@ async def bcc_health(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     base = settings.bcc_middleware_url.rstrip("/")
-    key = ("bcc_health", base)
+    fb_base = (settings.bcc_fallback_url or "").strip().rstrip("/")
+    key = ("bcc_health", base, fb_base)
     if not refresh:
         cached = cache_get(key)
         if cached is not None:
             return {**cached, "cached": True}
-    res = await safe_get(f"{base}/health", timeout=settings.upstream_timeout_seconds, client_factory=http_client_factory)
-    payload = {**res.to_meta(), "health": res.data if res.ok else None, "cached": False}
+    res, fb_meta = await safe_get_with_fallback(
+        f"{base}/health",
+        f"{fb_base}/health" if fb_base else "",
+        timeout=settings.upstream_timeout_seconds,
+        client_factory=http_client_factory,
+    )
+    payload = {**res.to_meta(), **fb_meta, "health": res.data if res.ok else None, "cached": False}
     cache_set(key, STATUS_CACHE_TTL, payload)
     return payload
 
@@ -273,8 +282,14 @@ async def bcc_health(
 @router.get("/api/bcc/spool/status")
 async def bcc_spool_status(settings: Settings = Depends(get_settings)) -> dict[str, Any]:
     base = settings.bcc_middleware_url.rstrip("/")
-    res = await safe_get(f"{base}/v1/audit/spool/status", timeout=settings.upstream_timeout_seconds, client_factory=http_client_factory)
-    return {**res.to_meta(), "spool": res.data if res.ok else None}
+    fb_base = (settings.bcc_fallback_url or "").strip().rstrip("/")
+    res, fb_meta = await safe_get_with_fallback(
+        f"{base}/v1/audit/spool/status",
+        f"{fb_base}/v1/audit/spool/status" if fb_base else "",
+        timeout=settings.upstream_timeout_seconds,
+        client_factory=http_client_factory,
+    )
+    return {**res.to_meta(), **fb_meta, "spool": res.data if res.ok else None}
 
 
 @router.get("/api/bcc/spool/receipts")
@@ -283,14 +298,16 @@ async def bcc_spool_receipts(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     base = settings.bcc_middleware_url.rstrip("/")
-    res = await safe_get(
+    fb_base = (settings.bcc_fallback_url or "").strip().rstrip("/")
+    res, fb_meta = await safe_get_with_fallback(
         f"{base}/v1/audit/spool/receipts",
+        f"{fb_base}/v1/audit/spool/receipts" if fb_base else "",
         params={"limit": limit},
         timeout=settings.upstream_timeout_seconds,
         client_factory=http_client_factory,
     )
     receipts = res.data.get("receipts", []) if res.ok and isinstance(res.data, dict) else []
-    return {**res.to_meta(), "receipts": receipts}
+    return {**res.to_meta(), **fb_meta, "receipts": receipts}
 
 
 @router.post("/api/bcc/verify-token")
@@ -369,7 +386,8 @@ async def shield_live_snapshot(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     base = (settings.shield_backend_url or "").strip().rstrip("/")
-    if not base:
+    fb_base = (settings.shield_fallback_url or "").strip().rstrip("/")
+    if not base and not fb_base:
         return {
             "upstream_url": "",
             "state": "offline",
@@ -378,17 +396,27 @@ async def shield_live_snapshot(
             "auth_state": "unavailable",
         }
     tenant = settings.shield_tenant_id.strip()
-    key = ("shield_snapshot", base, tenant)
+    key = ("shield_snapshot", base, fb_base, tenant)
     if not refresh:
         cached = cache_get(key)
         if cached is not None:
             return {**cached, "cached": True}
 
     timeout = settings.upstream_timeout_seconds
-    health_r, card_r = await asyncio.gather(
-        safe_get(f"{base}/api/shield/health", timeout=timeout, client_factory=http_client_factory),
-        safe_get(f"{base}/.well-known/agent.json", timeout=timeout, client_factory=http_client_factory),
+    primary_base = base or fb_base
+    secondary_base = fb_base if base else ""
+    health_r, fb_meta = await safe_get_with_fallback(
+        f"{primary_base}/api/shield/health",
+        f"{secondary_base}/api/shield/health" if secondary_base else "",
+        timeout=timeout,
+        client_factory=http_client_factory,
     )
+    active_base = (
+        secondary_base
+        if fb_meta.get("source_target") == "local_fallback" and secondary_base
+        else primary_base
+    )
+    card_r = await safe_get(f"{active_base}/.well-known/agent.json", timeout=timeout, client_factory=http_client_factory)
 
     auth_headers = _shield_headers(settings)
     agents_data = None
@@ -396,16 +424,40 @@ async def shield_live_snapshot(
     mesh_data = None
     commissioning_data = None
     trace_data = None
+    cortex_outbox_data = None
+    hermes_data = None
+    opa_data = None
+    exporter_data = None
+    outcomes_data = None
+    quality_data = None
     auth_state = "public_only" if health_r.ok else "unavailable"
 
-    if auth_headers and tenant:
+    if auth_headers and tenant and health_r.ok:
         params = {"tenant_id": tenant}
-        agents_r, summary_r, mesh_r, comm_r, trace_r = await asyncio.gather(
-            safe_get(f"{base}/api/shield/agents", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
-            safe_get(f"{base}/api/shield/dashboard-summary", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
-            safe_get(f"{base}/api/shield/mesh/status", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
-            safe_get(f"{base}/api/shield/commissioning-metrics", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
-            safe_get(f"{base}/api/shield/decision-trace", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
+        (
+            agents_r,
+            summary_r,
+            mesh_r,
+            comm_r,
+            trace_r,
+            outbox_r,
+            hermes_r,
+            opa_r,
+            exporter_r,
+            outcomes_r,
+            quality_r,
+        ) = await asyncio.gather(
+            safe_get(f"{active_base}/api/shield/agents", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/shield/dashboard-summary", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/shield/mesh/status", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/shield/commissioning-metrics", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/shield/decision-trace", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/shield/cortex-outbox", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/shield/hermes-status", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/shield/opa/policies", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/shield/exporter-status", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/shield/enforcement-outcomes", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/shield/detection-quality", headers=auth_headers, params=params, timeout=timeout, client_factory=http_client_factory),
         )
         if any(r.ok for r in (agents_r, summary_r, mesh_r)):
             auth_state = "authenticated"
@@ -416,12 +468,20 @@ async def shield_live_snapshot(
         mesh_data = mesh_r.data if mesh_r.ok else None
         commissioning_data = comm_r.data if comm_r.ok else None
         trace_data = trace_r.data if trace_r.ok else None
+        cortex_outbox_data = outbox_r.data if outbox_r.ok else None
+        hermes_data = hermes_r.data if hermes_r.ok else None
+        opa_data = opa_r.data if opa_r.ok else None
+        exporter_data = exporter_r.data if exporter_r.ok else None
+        outcomes_data = outcomes_r.data if outcomes_r.ok else None
+        quality_data = quality_r.data if quality_r.ok else None
 
     payload = {
         "ontology_version": "0.7.0",
         "generated_at": _now_iso(),
         "cached": False,
-        "upstream_url": base,
+        "upstream_url": active_base,
+        **fb_meta,
+        "primary_url": primary_base,
         "tenant_id": tenant or None,
         "state": health_r.state,
         "ok": health_r.ok,
@@ -435,6 +495,12 @@ async def shield_live_snapshot(
         "mesh": mesh_data,
         "commissioning": commissioning_data,
         "decision_trace": trace_data,
+        "cortex_outbox": cortex_outbox_data,
+        "hermes": hermes_data,
+        "opa": opa_data,
+        "exporter_status": exporter_data,
+        "enforcement_outcomes": outcomes_data,
+        "detection_quality": quality_data,
     }
     cache_set(key, STATUS_CACHE_TTL, payload)
     return payload
@@ -487,7 +553,8 @@ async def cortex_live_snapshot(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     base = (settings.cortex_url or "").strip().rstrip("/")
-    if not base:
+    fb_base = (settings.cortex_fallback_url or "").strip().rstrip("/")
+    if not base and not fb_base:
         return {
             "upstream_url": "",
             "state": "offline",
@@ -495,16 +562,31 @@ async def cortex_live_snapshot(
             "detail": "CORTEX_URL not configured",
             "auth_state": "unavailable",
         }
-    key = ("cortex_snapshot", base, bool(settings.cortex_api_key.strip()).__str__())
+    key = ("cortex_snapshot", base, fb_base, bool(settings.cortex_api_key.strip()).__str__())
     if not refresh:
         cached = cache_get(key)
         if cached is not None:
             return {**cached, "cached": True}
 
     timeout = settings.upstream_timeout_seconds
-    health_r, card_r = await asyncio.gather(
-        safe_get(f"{base}/healthz", timeout=timeout, client_factory=http_client_factory),
-        safe_get(f"{base}/.well-known/agent-card.json", timeout=timeout, client_factory=http_client_factory),
+    sub_timeout = min(timeout, 4.0)
+    primary_base = base or fb_base
+    secondary_base = fb_base if base else ""
+    health_r, fb_meta = await safe_get_with_fallback(
+        f"{primary_base}/healthz",
+        f"{secondary_base}/healthz" if secondary_base else "",
+        timeout=sub_timeout,
+        client_factory=http_client_factory,
+    )
+    active_base = (
+        secondary_base
+        if fb_meta.get("source_target") == "local_fallback" and secondary_base
+        else primary_base
+    )
+    card_r = await safe_get(
+        f"{active_base}/.well-known/agent-card.json",
+        timeout=sub_timeout,
+        client_factory=http_client_factory,
     )
 
     auth_headers = _cortex_headers(settings)
@@ -516,21 +598,26 @@ async def cortex_live_snapshot(
     actions_data = None
     analytics_data = None
     auth_state = "public_only" if health_r.ok else "unavailable"
+    sub_detail: str | None = None
+    state = health_r.state
 
-    if auth_headers:
+    if auth_headers and health_r.ok:
         st_r, au_r, str_r, ag_r, se_r, ac_r, an_r = await asyncio.gather(
-            safe_get(f"{base}/api/status", headers=auth_headers, timeout=timeout, client_factory=http_client_factory),
-            safe_get(f"{base}/api/audit", headers=auth_headers, timeout=timeout, client_factory=http_client_factory),
-            safe_get(f"{base}/api/v2/strata-snapshot", headers=auth_headers, timeout=timeout, client_factory=http_client_factory),
-            safe_get(f"{base}/api/agents", headers=auth_headers, timeout=timeout, client_factory=http_client_factory),
-            safe_get(f"{base}/api/sessions", headers=auth_headers, timeout=timeout, client_factory=http_client_factory),
-            safe_get(f"{base}/api/actions", headers=auth_headers, params={"limit": 30}, timeout=timeout, client_factory=http_client_factory),
-            safe_get(f"{base}/api/analytics/summary", headers=auth_headers, timeout=timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/status", headers=auth_headers, timeout=sub_timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/audit", headers=auth_headers, timeout=sub_timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/v2/strata-snapshot", headers=auth_headers, timeout=sub_timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/agents", headers=auth_headers, timeout=sub_timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/sessions", headers=auth_headers, timeout=sub_timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/actions", headers=auth_headers, params={"limit": 30}, timeout=sub_timeout, client_factory=http_client_factory),
+            safe_get(f"{active_base}/api/analytics/summary", headers=auth_headers, timeout=sub_timeout, client_factory=http_client_factory),
         )
         if any(r.ok for r in (st_r, au_r, ag_r)):
             auth_state = "authenticated"
         elif any(r.state == "auth_required" for r in (st_r, ag_r)):
             auth_state = "auth_required"
+        if not st_r.ok and auth_state != "auth_required":
+            state = "degraded"
+            sub_detail = st_r.detail or "Cortex /api/status timed out or failed"
         status_data = st_r.data if st_r.ok else None
         audit_data = au_r.data if au_r.ok else None
         strata_data = str_r.data if str_r.ok else None
@@ -543,11 +630,13 @@ async def cortex_live_snapshot(
         "ontology_version": "0.7.0",
         "generated_at": _now_iso(),
         "cached": False,
-        "upstream_url": base,
-        "state": health_r.state,
+        "upstream_url": active_base,
+        **fb_meta,
+        "primary_url": primary_base,
+        "state": state,
         "ok": health_r.ok,
         "latency_ms": health_r.latency_ms,
-        "detail": health_r.detail,
+        "detail": sub_detail or health_r.detail,
         "auth_state": auth_state,
         "health": health_r.data if health_r.ok else None,
         "agent_card": card_r.data if card_r.ok else None,
@@ -571,8 +660,10 @@ async def system_snapshot(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     o_base = settings.oracle_url.rstrip("/")
+    o_fb = (settings.oracle_fallback_url or "").strip().rstrip("/")
     b_base = settings.bcc_middleware_url.rstrip("/")
-    key = ("system_snapshot", o_base, b_base, settings.shield_backend_url, settings.cortex_url)
+    b_fb = (settings.bcc_fallback_url or "").strip().rstrip("/")
+    key = ("system_snapshot", o_base, o_fb, b_base, b_fb, settings.shield_backend_url, settings.shield_fallback_url, settings.cortex_url, settings.cortex_fallback_url)
     if not refresh:
         cached = cache_get(key)
         if cached is not None:
@@ -580,32 +671,44 @@ async def system_snapshot(
 
     timeout = settings.upstream_timeout_seconds
     (
-        o_health,
-        o_snap,
-        o_board,
-        o_audit,
-        o_unreg,
-        b_health,
-        b_spool,
+        (o_health, o_fb_meta),
+        (b_health, b_fb_meta),
         shield_snap,
         cortex_snap,
     ) = await asyncio.gather(
-        safe_get(f"{o_base}/healthz", timeout=timeout, allow_plain_ok=True, client_factory=http_client_factory),
-        safe_get(f"{o_base}/v1/agents/snapshot", timeout=timeout, client_factory=http_client_factory),
-        safe_get(f"{o_base}/v1/leaderboard", timeout=timeout, client_factory=http_client_factory),
-        safe_get(f"{o_base}/v1/audit-log", params={"limit": 15}, timeout=timeout, client_factory=http_client_factory),
-        safe_get(f"{o_base}/v1/shield/unregistered-agents", timeout=timeout, client_factory=http_client_factory),
-        safe_get(f"{b_base}/health", timeout=timeout, client_factory=http_client_factory),
-        safe_get(f"{b_base}/v1/audit/spool/status", timeout=timeout, client_factory=http_client_factory),
+        safe_get_with_fallback(
+            f"{o_base}/healthz",
+            f"{o_fb}/healthz" if o_fb else "",
+            timeout=timeout,
+            allow_plain_ok=True,
+            client_factory=http_client_factory,
+        ),
+        safe_get_with_fallback(
+            f"{b_base}/health",
+            f"{b_fb}/health" if b_fb else "",
+            timeout=timeout,
+            client_factory=http_client_factory,
+        ),
         shield_live_snapshot(refresh=refresh, settings=settings),
         cortex_live_snapshot(refresh=refresh, settings=settings),
     )
 
+    o_active = o_fb if o_fb_meta.get("source_target") == "local_fallback" and o_fb else o_base
+    b_active = b_fb if b_fb_meta.get("source_target") == "local_fallback" and b_fb else b_base
+
+    o_snap, o_board, o_audit, o_unreg, b_spool = await asyncio.gather(
+        safe_get(f"{o_active}/v1/agents/snapshot", timeout=timeout, client_factory=http_client_factory),
+        safe_get(f"{o_active}/v1/leaderboard", timeout=timeout, client_factory=http_client_factory),
+        safe_get(f"{o_active}/v1/audit-log", params={"limit": 15}, timeout=timeout, client_factory=http_client_factory),
+        safe_get(f"{o_active}/v1/shield/unregistered-agents", timeout=timeout, client_factory=http_client_factory),
+        safe_get(f"{b_active}/v1/audit/spool/status", timeout=timeout, client_factory=http_client_factory),
+    )
+
     snap_data = o_snap.data if o_snap.ok and isinstance(o_snap.data, dict) else None
-    oracle_state = o_health.state if o_health.ok else o_snap.state if not o_health.ok else "degraded"
+    oracle_state = o_health.state if o_health.ok else o_snap.state
     if o_health.ok and not o_snap.ok:
         oracle_state = "degraded"
-    bcc_state = b_health.state if b_health.ok else b_health.state
+    bcc_state = b_health.state
     if b_health.ok and not b_spool.ok:
         bcc_state = "degraded"
 
@@ -614,7 +717,9 @@ async def system_snapshot(
         "generated_at": _now_iso(),
         "cached": False,
         "oracle": {
-            "upstream_url": o_base,
+            "upstream_url": o_active,
+            **o_fb_meta,
+            "primary_url": o_base,
             "state": oracle_state,
             "ok": o_health.ok,
             "latency_ms": o_health.latency_ms,
@@ -625,7 +730,9 @@ async def system_snapshot(
             "unregistered_agents": o_unreg.data if o_unreg.ok and isinstance(o_unreg.data, list) else [],
         },
         "bcc": {
-            "upstream_url": b_base,
+            "upstream_url": b_active,
+            **b_fb_meta,
+            "primary_url": b_base,
             "state": bcc_state,
             "ok": b_health.ok,
             "latency_ms": b_health.latency_ms,

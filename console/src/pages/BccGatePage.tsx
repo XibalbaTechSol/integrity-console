@@ -21,6 +21,13 @@ export function BccGatePage() {
   const bcc = snapshot?.bcc;
   const h = bcc?.health;
   const spool = bcc?.spool;
+  const spoolPending = Number(spool?.pending ?? 0);
+  const spoolMax = Number(spool?.max_rows ?? 0);
+  const spoolPct = spoolMax > 0 ? Math.min(100, Math.round((spoolPending / spoolMax) * 100)) : 0;
+  const oldestAgeDays = spool?.oldest_pending_age_seconds != null
+    ? `${(spool.oldest_pending_age_seconds / 86400).toFixed(1)}d`
+    : '—';
+  const opaPolicies = snapshot?.shield?.opa?.policies || [];
 
   const loadReceipts = () => {
     systemSnapshotApi
@@ -81,11 +88,46 @@ export function BccGatePage() {
       ) : null}
 
       <div className="ic-grid-4">
-        <KpiCard label="Gate Mode" value={h?.mode || '—'} tone={h?.mode === 'enforce' ? 'ok' : 'warn'} />
-        <KpiCard label="OPA Reachable" value={h ? (h.opa_reachable ? 'Yes' : 'No') : '—'} tone={h?.opa_reachable ? 'ok' : 'err'} />
-        <KpiCard label="Policy Engine" value={h?.policy?.engine || '—'} sub={h?.policy?.pack || 'no signed pack'} />
-        <KpiCard label="Audit Spool Pending" value={spool?.pending ?? '—'} sub={spool ? `dropped: ${spool.dropped_total ?? 0}` : 'unavailable'} />
+        <KpiCard label="Gate Mode" value={h?.mode || '—'} sub={bcc?.source_target === 'local_fallback' ? 'Local Live :8000' : 'Render'} tone={h?.mode === 'enforce' ? 'ok' : 'warn'} />
+        <KpiCard label="OPA / Chain Reachable" value={h ? `${h.opa_reachable ? 'Yes' : 'No'} / ${h.chain_reachable ? 'Yes' : 'No'}` : '—'} tone={h?.opa_reachable ? 'ok' : 'err'} />
+        <KpiCard label="Pending Batch" value={h?.pending_batch_size ?? '—'} sub={h?.policy?.engine || 'rego'} />
+        <KpiCard label="Audit Spool Pending" value={spool?.pending != null ? spool.pending.toLocaleString() : '—'} sub={spool ? `dropped: ${(spool.dropped_total ?? 0).toLocaleString()} · oldest: ${oldestAgeDays}` : 'unavailable'} tone={spoolPct >= 90 ? 'err' : undefined} />
       </div>
+
+      {spoolMax > 0 ? (
+        <section className="ic-panel" style={{ padding: '12px 16px' }}>
+          <div className="ic-row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+            <strong className="ic-small">Audit Spool Capacity</strong>
+            <span className="mono ic-tiny">{spoolPending.toLocaleString()} / {spoolMax.toLocaleString()} ({spoolPct}%) · dropped {(spool?.dropped_total ?? 0).toLocaleString()}</span>
+          </div>
+          <div className="ic-bar">
+            <div className="ic-bar-fill" style={{ width: `${spoolPct}%`, background: spoolPct >= 90 ? 'var(--err)' : spoolPct >= 60 ? 'var(--warn)' : 'var(--accent)' }} />
+          </div>
+        </section>
+      ) : null}
+
+      {opaPolicies.length > 0 ? (
+        <section className="ic-panel">
+          <div className="ic-panel-head">
+            <h3>Live Loaded OPA Policies (Rego v1)</h3>
+            <Pill tone="ok">OPA v{snapshot?.shield?.opa?.opa_version || '?'} · {opaPolicies.length} loaded</Pill>
+          </div>
+          <div className="ic-table-wrap">
+            <table className="ic-table">
+              <thead><tr><th>Policy ID</th><th>Package / Module</th><th>Status</th></tr></thead>
+              <tbody>
+                {opaPolicies.map((p, i) => (
+                  <tr key={String(p.id || p.policy_id || i)}>
+                    <td className="mono ic-small" style={{ fontWeight: 600 }}>{String(p.id || p.policy_id || p.name || `policy-${i + 1}`)}</td>
+                    <td className="mono ic-tiny ic-muted">{String(p.package || p.path || snapshot?.shield?.opa?.package_path || '—')}</td>
+                    <td><Pill tone="ok">{String(p.status || 'active')}</Pill></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
 
       <section className="ic-panel">
         <div className="ic-panel-head">

@@ -50,6 +50,27 @@ export default function ProtocolDashboardPage() {
   const auditLog = oracle?.audit_log || [];
   const singletonEntries = Object.entries((deployments as { singletons?: Record<string, string> }).singletons || {});
 
+  const shSummary = shield?.summary as {
+    device_count?: number;
+    decisions_by_action?: Record<string, number>;
+    event_class_counts?: Record<string, number>;
+    exporter_status?: Array<{ device_id?: string; updated_at?: string; status?: Record<string, unknown> }>;
+  } | null | undefined;
+  const shTotalDecisions = Object.values(shSummary?.decisions_by_action || {}).reduce((acc, v) => acc + Number(v || 0), 0);
+  const shProcessEvents = Number(shSummary?.event_class_counts?.process_activity || 0);
+  const shExporter = shSummary?.exporter_status?.[0]?.status as {
+    sensors?: { attached?: boolean; attach_mode?: string; last_event_at?: string; lost_events?: number };
+    exporter?: { queue_depth?: number; export_failures?: number };
+    inventory?: { drift?: { changed?: boolean } };
+  } | undefined;
+  const shOutbox = (shield?.cortex_outbox as { outbox?: Record<string, number> } | null | undefined)?.outbox;
+  const shOpa = shield?.opa;
+  const spoolPending = Number(bcc?.spool?.pending ?? 0);
+  const spoolMax = Number(bcc?.spool?.max_rows ?? 0);
+  const spoolPct = spoolMax > 0 ? Math.min(100, Math.round((spoolPending / spoolMax) * 100)) : 0;
+
+  const sourceTag = (src?: string) => (src === 'local_fallback' ? 'Local Live' : 'Render');
+
   return (
     <div>
       <div className="ic-head">
@@ -71,7 +92,7 @@ export default function ProtocolDashboardPage() {
         </div>
       </div>
 
-      {/* Live 4-Component Render Matrix */}
+      {/* Live 4-Component Matrix */}
       <div className="ic-grid-4">
         <ServiceHealthCard
           title="Integrity Oracle"
@@ -80,8 +101,8 @@ export default function ProtocolDashboardPage() {
           latencyMs={oracle?.latency_ms}
           detail={oracle?.detail}
           metrics={[
-            { label: 'Block Height', value: oracle?.directory?.block_number != null ? `#${oracle.directory.block_number.toLocaleString()}` : '—' },
-            { label: 'Directory', value: oracle?.directory?.agents?.length ?? '—' },
+            { label: 'Source', value: sourceTag(oracle?.source_target) },
+            { label: 'Base Sepolia Block', value: oracle?.directory?.block_number != null ? `#${oracle.directory.block_number.toLocaleString()}` : '—' },
           ]}
           action={<button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/identity')}>Directory →</button>}
         />
@@ -90,24 +111,24 @@ export default function ProtocolDashboardPage() {
           url={bcc?.upstream_url || 'https://bcc-middleware.onrender.com'}
           state={bcc?.state || 'unknown'}
           latencyMs={bcc?.latency_ms}
-          detail={bcc?.detail}
+          detail={bcc?.primary_state && bcc.source_target === 'local_fallback' ? `Render ${bcc.primary_state}; serving live local BCC.` : bcc?.detail}
           metrics={[
-            { label: 'Mode', value: bcc?.health?.mode || '—' },
-            { label: 'Spool Pending', value: bcc?.spool?.pending ?? '—' },
+            { label: `Mode (${sourceTag(bcc?.source_target)})`, value: bcc?.health?.mode || '—' },
+            { label: 'Spool Pending', value: bcc?.spool?.pending != null ? bcc.spool.pending.toLocaleString() : '—' },
           ]}
           action={<button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/gate')}>BCC Gate →</button>}
         />
         <ServiceHealthCard
-          title="Shield Snapshot"
+          title="Shield Telemetry"
           url={shield?.upstream_url || 'https://xibalba-shield.onrender.com'}
           state={shield?.state || 'unknown'}
           latencyMs={shield?.latency_ms}
-          detail={shield?.detail}
+          detail={shield?.primary_state && shield.source_target === 'local_fallback' ? `Render ${shield.primary_state}; serving live local Shield.` : shield?.detail}
           metrics={[
-            { label: 'Auth State', value: shield?.auth_state || '—' },
-            { label: 'Devices', value: (shield?.summary as { device_count?: number } | null)?.device_count ?? '—' },
+            { label: `Source`, value: `${sourceTag(shield?.source_target)} · ${shield?.auth_state || '—'}` },
+            { label: 'Decisions', value: shSummary ? shTotalDecisions.toLocaleString() : '—' },
           ]}
-          action={<button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/shield')}>Snapshot →</button>}
+          action={<button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/shield')}>Telemetry →</button>}
         />
         <ServiceHealthCard
           title="Cortex Snapshot"
@@ -116,8 +137,8 @@ export default function ProtocolDashboardPage() {
           latencyMs={cortex?.latency_ms}
           detail={cortex?.detail}
           metrics={[
-            { label: 'Auth State', value: cortex?.auth_state || '—' },
-            { label: 'Memories', value: cortex?.status?.memories ?? '—' },
+            { label: 'Source', value: sourceTag(cortex?.source_target) },
+            { label: 'Outbox Delivered', value: shOutbox?.delivered_total != null ? shOutbox.delivered_total.toLocaleString() : (cortex?.status?.memories ?? '—') },
           ]}
           action={<button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/cortex')}>Snapshot →</button>}
         />
@@ -129,6 +150,92 @@ export default function ProtocolDashboardPage() {
         <KpiCard label="ERC-8004 Verified" value={stats.ercVerified} sub="Passport credentials bound" tone={stats.ercVerified > 0 ? 'ok' : undefined} />
         <KpiCard label="Host Conflicts" value={stats.conflicts} sub="xb:runsOn uniqueness" tone={stats.conflicts > 0 ? 'err' : 'ok'} />
         <KpiCard label="Base Sepolia Singletons" value={singletonEntries.length} sub="chainId 84532" />
+      </div>
+
+      {/* Live Telemetry & Enforcement Pipeline */}
+      <div className="ic-grid-2">
+        <section className="ic-panel" style={{ marginBottom: 0 }}>
+          <div className="ic-panel-head">
+            <div>
+              <h3>Live Shield eBPF &amp; Decision Pipeline</h3>
+              <p className="ic-tiny ic-muted">Tenant: <span className="mono">{shield?.tenant_id || fleet.tenantId || 'not scoped'}</span></p>
+            </div>
+            <Pill tone={shExporter?.sensors?.attached ? 'ok' : 'muted'}>
+              {shExporter?.sensors?.attached ? 'eBPF Attached' : 'No Active Sensor'}
+            </Pill>
+          </div>
+          <div className="ic-kv-grid">
+            <div className="ic-kv">
+              <div className="ic-kv-k">Decisions Recorded</div>
+              <div className="ic-kv-v mono">{shSummary ? shTotalDecisions.toLocaleString() : '—'}</div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">Process Activity Events</div>
+              <div className="ic-kv-v mono">{shSummary ? shProcessEvents.toLocaleString() : '—'}</div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">OPA Policies (Rego v1)</div>
+              <div className="ic-kv-v mono">
+                {shOpa?.loaded_policy_count != null ? `${shOpa.loaded_policy_count} · v${shOpa.opa_version || '?'}` : '—'}
+              </div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">Exporter Queue Depth</div>
+              <div className="ic-kv-v mono">{shExporter?.exporter?.queue_depth != null ? shExporter.exporter.queue_depth.toLocaleString() : '—'}</div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">Cortex Outbox Delivered</div>
+              <div className="ic-kv-v mono">{shOutbox?.delivered_total != null ? shOutbox.delivered_total.toLocaleString() : '—'}</div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">Outbox Drops / Dead-Letter</div>
+              <div className="ic-kv-v mono" style={{ color: (shOutbox?.dead_letter || 0) > 0 ? 'var(--warn)' : undefined }}>
+                {shOutbox ? `${(shOutbox.capacity_dropped_total ?? 0).toLocaleString()} / ${(shOutbox.dead_letter ?? 0).toLocaleString()}` : '—'}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="ic-panel" style={{ marginBottom: 0 }}>
+          <div className="ic-panel-head">
+            <div>
+              <h3>Live BCC Gate &amp; Audit Spool</h3>
+              <p className="ic-tiny ic-muted">Bounded Context Constraints · <span className="mono">{sourceTag(bcc?.source_target)}</span></p>
+            </div>
+            <Pill tone={bcc?.health?.mode === 'enforce' ? 'ok' : bcc?.ok ? 'warn' : 'muted'}>
+              {bcc?.health?.mode || 'unavailable'}
+            </Pill>
+          </div>
+          <div className="ic-kv-grid">
+            <div className="ic-kv">
+              <div className="ic-kv-k">OPA / Chain Reachable</div>
+              <div className="ic-kv-v mono">
+                {bcc?.health ? `${bcc.health.opa_reachable ? 'YES' : 'NO'} / ${bcc.health.chain_reachable ? 'YES' : 'NO'}` : '—'}
+              </div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">Pending Anchor Batch</div>
+              <div className="ic-kv-v mono">{bcc?.health?.pending_batch_size ?? '—'}</div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">Spool Dropped Total</div>
+              <div className="ic-kv-v mono" style={{ color: (bcc?.spool?.dropped_total || 0) > 0 ? 'var(--warn)' : undefined }}>
+                {bcc?.spool?.dropped_total != null ? bcc.spool.dropped_total.toLocaleString() : '—'}
+              </div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">Spool Fill</div>
+              <div className="ic-kv-v mono">
+                {bcc?.spool ? `${spoolPending.toLocaleString()} / ${spoolMax.toLocaleString()} (${spoolPct}%)` : '—'}
+              </div>
+            </div>
+          </div>
+          {spoolMax > 0 ? (
+            <div className="ic-bar" style={{ marginTop: 10 }}>
+              <div className="ic-bar-fill" style={{ width: `${spoolPct}%`, background: spoolPct >= 90 ? 'var(--err)' : spoolPct >= 60 ? 'var(--warn)' : 'var(--accent)' }} />
+            </div>
+          ) : null}
+        </section>
       </div>
 
       {/* PRIMARY HERO: Above-the-Fold Account Fleet Agent Roster */}

@@ -244,10 +244,10 @@ export function AgentCard({ agent, onSelect }: { agent: UnifiedAgent; onSelect: 
       onClick={() => onSelect(agent)}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(agent); } }}
     >
-      <div className="ic-row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 14.5, fontWeight: 650 }}>{getAgentName(agent)}</div>
-          <div className="ic-small ic-muted mono">
+      <div className="ic-row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+        <div style={{ minWidth: 0, flex: '1 1 160px' }}>
+          <div style={{ fontSize: 14.5, fontWeight: 650, overflowWrap: 'anywhere' }}>{getAgentName(agent)}</div>
+          <div className="ic-small ic-muted mono" style={{ overflowWrap: 'anywhere' }}>
             {agent.handle ? `@${agent.handle}` : 'no handle'}
             {agent.instanceLabel && agent.instanceLabel !== getAgentName(agent) ? ` · ${agent.instanceLabel}` : ''}
           </div>

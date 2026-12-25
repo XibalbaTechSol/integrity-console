@@ -3,6 +3,10 @@ import { BRIDGE_CREDENTIALS, USERAPI_URL } from '../config';
 export interface UpstreamMeta {
   upstream_url?: string;
   url?: string;
+  source_target?: 'render' | 'local_fallback' | 'primary' | string;
+  primary_url?: string;
+  primary_state?: string;
+  primary_detail?: string | null;
   state: string;
   ok: boolean;
   http_status?: number | null;
@@ -60,6 +64,20 @@ export interface ShieldSnapshot extends UpstreamMeta {
   mesh?: Record<string, unknown> | null;
   commissioning?: Record<string, unknown> | null;
   decision_trace?: Record<string, unknown> | null;
+  cortex_outbox?: { outbox?: Record<string, number> } | Record<string, unknown> | null;
+  hermes?: { hermes?: Record<string, unknown> } | Record<string, unknown> | null;
+  opa?: {
+    daemon_status?: string;
+    evaluator_engine?: string;
+    loaded_policy_count?: number;
+    opa_url?: string;
+    opa_version?: string;
+    policies?: Array<Record<string, unknown>>;
+    package_path?: string;
+  } | null;
+  exporter_status?: { exporter_status?: Array<Record<string, unknown>> } | Record<string, unknown> | null;
+  enforcement_outcomes?: { enforcement_outcomes?: Array<Record<string, unknown>> } | Record<string, unknown> | null;
+  detection_quality?: { detection_quality?: Array<Record<string, unknown>> } | Record<string, unknown> | null;
 }
 
 export interface CortexSnapshot extends UpstreamMeta {
@@ -177,9 +195,244 @@ async function apiSend<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
+async function timedJsonFetch<T>(
+  url: string,
+  timeoutMs = 3500,
+  init?: RequestInit,
+): Promise<{ ok: boolean; status: number | null; latency_ms: number; data: T | null; detail: string | null }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const t0 = performance.now();
+  try {
+    const res = await fetch(url, {
+      ...init,
+      headers: { Accept: 'application/json', ...(init?.headers || {}) },
+      signal: controller.signal,
+    });
+    const latency_ms = Math.round(performance.now() - t0);
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        latency_ms,
+        data: null,
+        detail: (data && (data.detail || data.error)) || `HTTP ${res.status}`,
+      };
+    }
+    return { ok: true, status: res.status, latency_ms, data: data as T, detail: null };
+  } catch (err) {
+    const latency_ms = Math.round(performance.now() - t0);
+    const aborted = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      status: null,
+      latency_ms,
+      data: null,
+      detail: aborted ? `Timed out after ${timeoutMs}ms` : (err instanceof Error ? err.message : String(err)),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const isLoopbackUserApi = (): boolean => {
+  try {
+    const u = new URL(USERAPI_URL);
+    return ['localhost', '127.0.0.1', '::1'].includes(u.hostname);
+  } catch {
+    return USERAPI_URL.startsWith('/');
+  }
+};
+
+export async function fetchLiveChainHead(rpcUrl = 'https://sepolia.base.org'): Promise<{ blockNumber: number | null; latencyMs: number; error: string | null }> {
+  const r = await timedJsonFetch<{ result?: string }>(rpcUrl, 4000, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_blockNumber', params: [], id: 1 }),
+  });
+  if (!r.ok || !r.data?.result) {
+    return { blockNumber: null, latencyMs: r.latency_ms, error: r.detail || 'RPC unavailable' };
+  }
+  const parsed = parseInt(r.data.result, 16);
+  return { blockNumber: Number.isFinite(parsed) ? parsed : null, latencyMs: r.latency_ms, error: null };
+}
+
+export async function verifyContractBytecode(
+  address: string,
+  rpcUrl = 'https://sepolia.base.org',
+): Promise<{ deployed: boolean; bytes: number; latencyMs: number; error: string | null }> {
+  const r = await timedJsonFetch<{ result?: string }>(rpcUrl, 4500, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_getCode', params: [address, 'latest'], id: 2 }),
+  });
+  if (!r.ok || typeof r.data?.result !== 'string') {
+    return { deployed: false, bytes: 0, latencyMs: r.latency_ms, error: r.detail || 'RPC unavailable' };
+  }
+  const code = r.data.result;
+  const deployed = code.startsWith('0x') && code.length > 4;
+  return {
+    deployed,
+    bytes: deployed ? Math.floor((code.length - 2) / 2) : 0,
+    latencyMs: r.latency_ms,
+    error: null,
+  };
+}
+
+/**
+ * Assemble a 100% real live SystemSnapshot from same-origin local proxies
+ * (Shield :8435, BCC :8000, Super-Cortex :10055) + live Base Sepolia RPC
+ * when the local UserAPI backend (:8090) is not running. Zero mocks.
+ */
+export async function fetchLiveLocalSnapshot(tenantOverride?: string): Promise<SystemSnapshot> {
+  const q = tenantOverride ? `?tenant_id=${encodeURIComponent(tenantOverride)}` : '';
+  const [
+    chainHead,
+    bccHealth,
+    bccSpool,
+    shHealth,
+    shAgents,
+    shSummary,
+    shMesh,
+    shOutbox,
+    shHermes,
+    shOpa,
+    shExporter,
+    shOutcomes,
+    shTrace,
+    shQuality,
+    cxHealth,
+    cxStatus,
+  ] = await Promise.all([
+    fetchLiveChainHead(),
+    timedJsonFetch<BccHealthData>('/api/bcc/health', 3500),
+    timedJsonFetch<BccSpoolStatus>('/api/bcc/spool/status', 3500),
+    timedJsonFetch<Record<string, unknown>>('/api/shield/health', 3500),
+    timedJsonFetch<{ agents?: Array<Record<string, unknown>>; ontology_version?: string; tenant_id?: string; sources?: Record<string, unknown> }>(`/api/shield/agents${q}`, 4000),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/dashboard-summary${q}`, 4500),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/mesh/status${q}`, 3500),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/cortex-outbox${q}`, 3500),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/hermes-status${q}`, 3500),
+    timedJsonFetch<ShieldSnapshot['opa']>(`/api/shield/opa/policies${q}`, 3500),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/exporter-status${q}`, 3500),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/enforcement-outcomes${q}`, 3500),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/decision-trace${q}`, 3500),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/detection-quality${q}`, 3500),
+    timedJsonFetch<Record<string, unknown>>('/cortex-api/healthz', 2500),
+    timedJsonFetch<CortexSnapshot['status']>('/cortex-api/api/status', 2800),
+  ]);
+
+  let cxAudit: CortexSnapshot['audit'] = null;
+  let cxStrata: CortexSnapshot['strata'] = null;
+  let cxSessions: CortexSnapshot['sessions'] = null;
+  if (cxStatus.ok) {
+    const [au, st, se] = await Promise.all([
+      timedJsonFetch<CortexSnapshot['audit']>('/cortex-api/api/audit', 3000),
+      timedJsonFetch<CortexSnapshot['strata']>('/cortex-api/api/v2/strata-snapshot', 3000),
+      timedJsonFetch<CortexSnapshot['sessions']>('/cortex-api/api/sessions', 3000),
+    ]);
+    cxAudit = au.ok ? au.data : null;
+    cxStrata = st.ok ? st.data : null;
+    cxSessions = se.ok ? se.data : null;
+  }
+
+  const cortexState = !cxHealth.ok
+    ? 'offline'
+    : cxStatus.ok
+      ? 'online'
+      : 'degraded';
+
+  const activeTenant = tenantOverride || shAgents.data?.tenant_id || (shSummary.data?.tenant_id as string | undefined) || null;
+  const shAuthed = shAgents.ok || shSummary.ok || shOutbox.ok;
+
+  return {
+    ontology_version: '0.7.0',
+    generated_at: new Date().toISOString(),
+    cached: false,
+    oracle: {
+      upstream_url: 'https://integrity-oracle.onrender.com',
+      primary_url: 'https://integrity-oracle.onrender.com',
+      primary_state: 'offline',
+      source_target: 'render',
+      state: chainHead.blockNumber != null ? 'degraded' : 'offline',
+      ok: false,
+      latency_ms: chainHead.latencyMs,
+      detail: 'Render Oracle requires UserAPI proxy (port 8090 offline). Base Sepolia RPC head is live.',
+      directory: chainHead.blockNumber != null
+        ? { chain_id: 84532, block_number: chainHead.blockNumber, agents: [] }
+        : null,
+      leaderboard: [],
+      audit_log: [],
+      unregistered_agents: [],
+    },
+    bcc: {
+      upstream_url: 'http://127.0.0.1:8000',
+      primary_url: 'https://bcc-middleware.onrender.com',
+      source_target: 'local_fallback',
+      state: bccHealth.ok ? (bccSpool.ok ? 'online' : 'degraded') : 'offline',
+      ok: bccHealth.ok,
+      http_status: bccHealth.status,
+      latency_ms: bccHealth.latency_ms,
+      detail: bccHealth.ok ? (bccSpool.ok ? null : bccSpool.detail) : bccHealth.detail,
+      health: bccHealth.data,
+      spool: bccSpool.data,
+    },
+    shield: {
+      upstream_url: 'http://127.0.0.1:8435',
+      primary_url: 'https://xibalba-shield.onrender.com',
+      source_target: 'local_fallback',
+      tenant_id: activeTenant,
+      state: shHealth.ok ? 'online' : 'offline',
+      ok: shHealth.ok,
+      http_status: shHealth.status,
+      latency_ms: shHealth.latency_ms,
+      detail: shHealth.ok ? null : shHealth.detail,
+      auth_state: shHealth.ok ? (shAuthed ? 'authenticated' : 'public_only') : 'unavailable',
+      agents: shAgents.data,
+      summary: shSummary.data,
+      mesh: shMesh.data,
+      decision_trace: shTrace.data,
+      cortex_outbox: shOutbox.data,
+      hermes: shHermes.data,
+      opa: shOpa.data,
+      exporter_status: shExporter.data,
+      enforcement_outcomes: shOutcomes.data,
+      detection_quality: shQuality.data,
+    },
+    cortex: {
+      upstream_url: 'http://127.0.0.1:10055',
+      primary_url: 'https://cortex-managed-pilot.onrender.com',
+      source_target: 'local_fallback',
+      state: cortexState,
+      ok: cxHealth.ok,
+      http_status: cxHealth.status,
+      latency_ms: cxHealth.latency_ms,
+      detail: !cxHealth.ok
+        ? cxHealth.detail
+        : !cxStatus.ok
+          ? `Health OK, /api/status ${cxStatus.detail || 'unavailable'}`
+          : null,
+      auth_state: cxStatus.ok ? 'authenticated' : cxHealth.ok ? 'public_only' : 'unavailable',
+      status: cxStatus.data,
+      audit: cxAudit,
+      strata: cxStrata,
+      sessions: cxSessions,
+    },
+  };
+}
+
 export const systemSnapshotApi = {
-  getSystemSnapshot: (refresh = false) =>
-    apiGet<SystemSnapshot>(`/api/system/snapshot${refresh ? '?refresh=1' : ''}`),
+  getSystemSnapshot: async (refresh = false, tenantOverride?: string): Promise<SystemSnapshot> => {
+    try {
+      return await apiGet<SystemSnapshot>(`/api/system/snapshot${refresh ? '?refresh=1' : ''}`);
+    } catch (err) {
+      if (isLoopbackUserApi()) {
+        return fetchLiveLocalSnapshot(tenantOverride);
+      }
+      throw err;
+    }
+  },
   getOracleDirectorySnapshot: (refresh = false) =>
     apiGet<OracleDirectorySnapshot>(`/v1/agents/snapshot${refresh ? '?refresh=1' : ''}`),
   getOracleAgentBundle: (did: string, refresh = false) =>
@@ -188,14 +441,75 @@ export const systemSnapshotApi = {
     apiGet<Record<string, unknown>>(`/v1/subject/${encodeURIComponent(subject)}`),
   getOracleTrace: (traceId: string) =>
     apiGet<Record<string, unknown>>(`/v1/traces/${encodeURIComponent(traceId)}`),
-  getBccHealth: (refresh = false) =>
-    apiGet<UpstreamMeta & { health?: BccHealthData | null }>(`/api/bcc/health${refresh ? '?refresh=1' : ''}`),
-  getBccSpoolStatus: () =>
-    apiGet<UpstreamMeta & { spool?: BccSpoolStatus | null }>('/api/bcc/spool/status'),
-  getBccSpoolReceipts: (limit = 20) =>
-    apiGet<UpstreamMeta & { receipts: Array<Record<string, unknown>> }>(`/api/bcc/spool/receipts?limit=${limit}`),
-  verifyBccToken: (payload: { token: string; agent_id: string; nonce: number; intended_state_hash: string }) =>
-    apiSend<{ valid: boolean }>('POST', '/api/bcc/verify-token', payload),
+  getBccHealth: async (refresh = false): Promise<UpstreamMeta & { health?: BccHealthData | null }> => {
+    try {
+      return await apiGet<UpstreamMeta & { health?: BccHealthData | null }>(`/api/bcc/health${refresh ? '?refresh=1' : ''}`);
+    } catch (err) {
+      if (!isLoopbackUserApi()) throw err;
+      const r = await timedJsonFetch<BccHealthData>('/api/bcc/health', 3500);
+      return {
+        upstream_url: 'http://127.0.0.1:8000',
+        source_target: 'local_fallback',
+        state: r.ok ? 'online' : 'offline',
+        ok: r.ok,
+        http_status: r.status,
+        latency_ms: r.latency_ms,
+        detail: r.detail,
+        health: r.data,
+      };
+    }
+  },
+  getBccSpoolStatus: async (): Promise<UpstreamMeta & { spool?: BccSpoolStatus | null }> => {
+    try {
+      return await apiGet<UpstreamMeta & { spool?: BccSpoolStatus | null }>('/api/bcc/spool/status');
+    } catch (err) {
+      if (!isLoopbackUserApi()) throw err;
+      const r = await timedJsonFetch<BccSpoolStatus>('/api/bcc/spool/status', 3500);
+      return {
+        upstream_url: 'http://127.0.0.1:8000',
+        source_target: 'local_fallback',
+        state: r.ok ? 'online' : 'offline',
+        ok: r.ok,
+        http_status: r.status,
+        latency_ms: r.latency_ms,
+        detail: r.detail,
+        spool: r.data,
+      };
+    }
+  },
+  getBccSpoolReceipts: async (limit = 20): Promise<UpstreamMeta & { receipts: Array<Record<string, unknown>> }> => {
+    try {
+      return await apiGet<UpstreamMeta & { receipts: Array<Record<string, unknown>> }>(`/api/bcc/spool/receipts?limit=${limit}`);
+    } catch (err) {
+      if (!isLoopbackUserApi()) throw err;
+      const r = await timedJsonFetch<{ receipts?: Array<Record<string, unknown>> }>(`/api/bcc/spool/receipts?limit=${limit}`, 3500);
+      return {
+        upstream_url: 'http://127.0.0.1:8000',
+        source_target: 'local_fallback',
+        state: r.ok ? 'online' : 'offline',
+        ok: r.ok,
+        http_status: r.status,
+        latency_ms: r.latency_ms,
+        detail: r.detail,
+        receipts: Array.isArray(r.data?.receipts) ? r.data.receipts : [],
+      };
+    }
+  },
+  verifyBccToken: async (payload: { token: string; agent_id: string; nonce: number; intended_state_hash: string }) => {
+    try {
+      return await apiSend<{ valid: boolean }>('POST', '/api/bcc/verify-token', payload);
+    } catch (err) {
+      if (!isLoopbackUserApi()) throw err;
+      const res = await fetch('/api/bcc/verify-token', {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.detail || data?.error || `HTTP ${res.status}`);
+      return data as { valid: boolean };
+    }
+  },
   bccAdminAllowlist: () => apiGet<{ agents: string[] }>('/api/bcc/admin/clinical-allowlist'),
   bccAdminReputationSync: () => apiSend<Record<string, unknown>>('POST', '/api/bcc/admin/reputation/sync'),
   bccAdminAnchorFlush: () => apiSend<Record<string, unknown>>('POST', '/api/bcc/admin/anchor/flush'),

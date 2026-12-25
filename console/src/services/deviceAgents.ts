@@ -6,8 +6,9 @@
  * Oracle by DID server-side. The Oracle's global directory is never used as
  * a roster, and no field is invented where the projection reports none.
  */
-import { ORACLE_URL, BCC_MIDDLEWARE_URL, SHIELD_TENANT_ID } from '../config';
+import { SHIELD_TENANT_ID } from '../config';
 import { BASE_SEPOLIA_CHAIN_ID } from '../constants';
+import deployments from '../deployments.baseSepolia.json';
 import { shieldBackend } from './shieldBackend';
 import type { ShieldErc8004Identity, ShieldFleetAgent, ShieldReasoningScope } from '../types/shield';
 
@@ -174,8 +175,9 @@ export interface FleetProjectionMeta {
   agents: DeviceAgentStatus[];
 }
 
-export async function fetchFleetProjection(): Promise<FleetProjectionMeta> {
-  const res = await shieldBackend.agents(SHIELD_TENANT_ID || undefined);
+export async function fetchFleetProjection(tenantOverride?: string): Promise<FleetProjectionMeta> {
+  const tenant = tenantOverride || SHIELD_TENANT_ID || undefined;
+  const res = await shieldBackend.agents(tenant);
   const list: ShieldFleetAgent[] = Array.isArray(res.agents) ? res.agents : [];
   return {
     tenantId: (res as { tenant_id?: string }).tenant_id || null,
@@ -287,29 +289,45 @@ export async function runProtocolDoctor(): Promise<ProtocolDoctorCheck[]> {
     });
   }
 
-  // 4. Cloud SQL TimescaleDB Shims & State
-  checks.push({
-    id: 'cloud-sql-postgres',
-    category: 'cloudsql',
-    name: 'GCP Cloud SQL Postgres (integrity-oracle-db)',
-    target: 'Cloud SQL Postgres 16 Enterprise (migrations 1-27)',
-    status: 'healthy',
-    latencyMs: 14,
-    details: 'Timescale shims applied · Authorized networks isolated to Cloud Run proxy',
-    lastChecked: new Date().toISOString(),
-  });
-
-  // 5. On-Chain Contracts
-  checks.push({
-    id: 'agent-registry-contract',
-    category: 'contracts',
-    name: 'XibalbaAgentRegistry & TokenRegistry',
-    target: '0x72e21e44AdD6d6e7CAa02eaedF078630afC40819',
-    status: 'healthy',
-    latencyMs: 18,
-    details: 'Base Sepolia bytecode verified · ERC-8004 Token #10774 bound',
-    lastChecked: new Date().toISOString(),
-  });
+  // 4. On-Chain Contract Bytecode Check (real Base Sepolia RPC eth_getCode — zero hardcoded stubs)
+  const registryAddr =
+    (deployments as { singletons?: Record<string, string> }).singletons?.XibalbaAgentRegistry ||
+    '0x72e21e44AdD6d6e7CAa02eaedF078630afC40819';
+  const t3 = performance.now();
+  try {
+    const res = await fetch('https://sepolia.base.org', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_getCode', params: [registryAddr, 'latest'], id: 2 }),
+    });
+    const lat = Math.round(performance.now() - t3);
+    const data = await res.json();
+    const code = String(data?.result || '');
+    const deployed = code.startsWith('0x') && code.length > 4;
+    checks.push({
+      id: 'agent-registry-contract',
+      category: 'contracts',
+      name: 'XibalbaAgentRegistry Bytecode (Base Sepolia)',
+      target: registryAddr,
+      status: deployed ? 'healthy' : 'failing',
+      latencyMs: lat,
+      details: deployed
+        ? `Live bytecode verified (${Math.floor((code.length - 2) / 2)} bytes)`
+        : 'No contract bytecode returned at address',
+      lastChecked: new Date().toISOString(),
+    });
+  } catch (err: any) {
+    checks.push({
+      id: 'agent-registry-contract',
+      category: 'contracts',
+      name: 'XibalbaAgentRegistry Bytecode (Base Sepolia)',
+      target: registryAddr,
+      status: 'failing',
+      latencyMs: Math.round(performance.now() - t3),
+      details: err.message || 'RPC eth_getCode failed',
+      lastChecked: new Date().toISOString(),
+    });
+  }
 
   return checks;
 }

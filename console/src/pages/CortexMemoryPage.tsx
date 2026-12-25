@@ -18,6 +18,7 @@ export function CortexMemoryPage() {
   const strata = cortex?.strata?.counts || {};
   const card = cortex?.agent_card as { name?: string; integrity?: { did?: string } } | null | undefined;
   const strataTotal = MEMORY_AXES.strata.reduce((acc, k) => acc + Number(strata[k] || 0), 0);
+  const outbox = (snapshot?.shield?.cortex_outbox as { outbox?: Record<string, number> } | null | undefined)?.outbox;
 
   return (
     <div>
@@ -51,6 +52,27 @@ export function CortexMemoryPage() {
         </div>
       ) : null}
 
+      {cortex?.state === 'degraded' ? (
+        <div className="ic-banner ic-banner-warn">
+          <span><strong>Cortex degraded:</strong> {cortex.detail || 'Health responded OK, but /api/status timed out or returned non-200.'}</span>
+        </div>
+      ) : null}
+
+      {outbox ? (
+        <section className="ic-panel">
+          <div className="ic-panel-head">
+            <h3>Live Shield → Cortex Ingestion Outbox</h3>
+            <Pill tone={(outbox.dead_letter ?? 0) > 0 ? 'warn' : 'ok'}>Real-time from Shield :8435</Pill>
+          </div>
+          <div className="ic-grid-4">
+            <KpiCard label="Delivered Total" value={(outbox.delivered_total ?? 0).toLocaleString()} tone="ok" />
+            <KpiCard label="Pending / In-Flight" value={`${outbox.pending ?? 0} / ${outbox.sent ?? 0}`} />
+            <KpiCard label="Capacity Dropped" value={(outbox.capacity_dropped_total ?? 0).toLocaleString()} tone={(outbox.capacity_dropped_total ?? 0) > 0 ? 'warn' : undefined} />
+            <KpiCard label="Dead-Letter Queue" value={(outbox.dead_letter ?? 0).toLocaleString()} tone={(outbox.dead_letter ?? 0) > 0 ? 'err' : 'ok'} />
+          </div>
+        </section>
+      ) : null}
+
       <div className="ic-grid-4">
         <KpiCard label="Memory Records" value={st?.memories ?? '—'} sub={st ? `${st.scope_count ?? 0} scopes` : 'requires API key'} tone="accent" />
         <KpiCard label="Entities / Relations" value={st ? `${st.entities ?? 0} / ${st.relations ?? 0}` : '—'} />
@@ -68,7 +90,28 @@ export function CortexMemoryPage() {
           <h3>v0.7 Bitemporal Memory Strata</h3>
           <Pill tone="muted">Legal holds: {cortex?.strata?.active_legal_holds_count ?? '—'}</Pill>
         </div>
-        <div className="ic-grid-4">
+        {cortex?.state === 'degraded' ? (
+        <div className="ic-banner ic-banner-warn">
+          <span><strong>Cortex degraded:</strong> {cortex.detail || 'Health responded OK, but /api/status timed out or returned non-200.'}</span>
+        </div>
+      ) : null}
+
+      {outbox ? (
+        <section className="ic-panel">
+          <div className="ic-panel-head">
+            <h3>Live Shield → Cortex Ingestion Outbox</h3>
+            <Pill tone={(outbox.dead_letter ?? 0) > 0 ? 'warn' : 'ok'}>Real-time from Shield :8435</Pill>
+          </div>
+          <div className="ic-grid-4">
+            <KpiCard label="Delivered Total" value={(outbox.delivered_total ?? 0).toLocaleString()} tone="ok" />
+            <KpiCard label="Pending / In-Flight" value={`${outbox.pending ?? 0} / ${outbox.sent ?? 0}`} />
+            <KpiCard label="Capacity Dropped" value={(outbox.capacity_dropped_total ?? 0).toLocaleString()} tone={(outbox.capacity_dropped_total ?? 0) > 0 ? 'warn' : undefined} />
+            <KpiCard label="Dead-Letter Queue" value={(outbox.dead_letter ?? 0).toLocaleString()} tone={(outbox.dead_letter ?? 0) > 0 ? 'err' : 'ok'} />
+          </div>
+        </section>
+      ) : null}
+
+      <div className="ic-grid-4">
           {MEMORY_AXES.strata.map(s => {
             const count = Number(strata[s] || 0);
             const pct = strataTotal > 0 ? Math.round((count / strataTotal) * 100) : 0;

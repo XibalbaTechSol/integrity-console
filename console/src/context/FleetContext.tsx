@@ -19,6 +19,9 @@ export interface FleetContextValue {
   /** Demo personas, kept visible as such instead of silently mixed in. */
   synthetic: DeviceAgentStatus[];
   tenantId: string | null;
+  selectedTenant: string;
+  setSelectedTenant: (tenant: string) => void;
+  availableTenants: string[];
   ontologyVersion: string | null;
   loading: boolean;
   /** Honest failure text; a failed projection is never rendered as an empty fleet. */
@@ -26,11 +29,14 @@ export interface FleetContextValue {
   refresh: () => void;
 }
 
+const KNOWN_LOCAL_TENANTS = ['tenant-a', 'jacob-v-universe-org', 'default'];
+
 const FleetContext = createContext<FleetContextValue | undefined>(undefined);
 
 export function FleetProvider({ children }: { children: React.ReactNode }) {
   const [agents, setAgents] = useState<DeviceAgentStatus[]>([]);
   const [tenantId, setTenantId] = useState<string | null>(null);
+  const [selectedTenant, setSelectedTenantState] = useState<string>('');
   const [ontologyVersion, setOntologyVersion] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +45,7 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetchFleetProjection()
+    fetchFleetProjection(selectedTenant || undefined)
       .then(proj => {
         if (!active) return;
         setAgents(dedupeFleet(proj.agents));
@@ -58,7 +64,11 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [nonce]);
+  }, [nonce, selectedTenant]);
+
+  const setSelectedTenant = useCallback((tenant: string) => {
+    setSelectedTenantState(tenant.trim());
+  }, []);
 
   const refresh = useCallback(() => setNonce(n => n + 1), []);
 
@@ -67,11 +77,14 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
     real: agents.filter(a => !a.synthetic),
     synthetic: agents.filter(a => a.synthetic),
     tenantId,
+    selectedTenant,
+    setSelectedTenant,
+    availableTenants: KNOWN_LOCAL_TENANTS,
     ontologyVersion,
     loading,
     error,
     refresh,
-  }), [agents, tenantId, ontologyVersion, loading, error, refresh]);
+  }), [agents, tenantId, selectedTenant, setSelectedTenant, ontologyVersion, loading, error, refresh]);
 
   return <FleetContext.Provider value={value}>{children}</FleetContext.Provider>;
 }

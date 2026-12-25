@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -8,6 +8,8 @@ import {
   LayoutDashboard,
   Lock,
   Menu,
+  Pause,
+  Play,
   RefreshCw,
   Search,
   Settings,
@@ -20,7 +22,7 @@ import { useFleet } from '../context/FleetContext';
 import { useDashboard } from '../context/DashboardContext';
 import { CommandPalette, type PaletteRoute } from '../components/CommandPalette';
 import { Pill, SubjectInspectorDrawer, UpstreamPill, type UnifiedAgent } from '../components/v07/OntologyPrimitives';
-import { systemSnapshotApi, type SystemSnapshot } from '../services/systemSnapshot';
+import { isLoopbackUserApi, systemSnapshotApi, type SystemSnapshot } from '../services/systemSnapshot';
 import { shortId } from '../ontology/v07';
 
 const NAV_GROUPS = [
@@ -64,12 +66,15 @@ export default function MainAppLayout() {
   const [inspectAgent, setInspectAgent] = useState<UnifiedAgent | null>(null);
   const [snapshot, setSnapshot] = useState<SystemSnapshot | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(() => isLoopbackUserApi());
+  const [lastUpdated, setLastUpdated] = useState<string>('');
 
-  const loadSnapshot = async (force = false) => {
+  const loadSnapshot = useCallback(async (force = false) => {
     setRefreshing(true);
     try {
-      const data = await systemSnapshotApi.getSystemSnapshot(force);
+      const data = await systemSnapshotApi.getSystemSnapshot(force, fleet.selectedTenant || undefined);
       setSnapshot(data);
+      setLastUpdated(new Date().toLocaleTimeString([], { hour12: false }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'UserAPI proxy unreachable';
       setSnapshot({
@@ -83,11 +88,21 @@ export default function MainAppLayout() {
     } finally {
       setRefreshing(false);
     }
-  };
+  }, [fleet.selectedTenant]);
 
   useEffect(() => {
     loadSnapshot(false);
-  }, []);
+  }, [loadSnapshot]);
+
+  useEffect(() => {
+    if (!autoRefresh) return undefined;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadSnapshot(false);
+      }
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [autoRefresh, loadSnapshot]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -161,9 +176,29 @@ export default function MainAppLayout() {
             <span className="mono ic-tiny ic-faint">ONTOLOGY</span>
             <Pill tone="accent">v0.7.0</Pill>
           </div>
-          <div className="mono ic-tiny ic-faint" style={{ wordBreak: 'break-all' }}>
-            tenant: {fleet.tenantId || 'not scoped'}
-          </div>
+          {isLoopbackUserApi() ? (
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span className="mono ic-tiny ic-faint">SHIELD TENANT</span>
+              <select
+                className="ic-select mono"
+                style={{ width: '100%', fontSize: 11, padding: '4px 6px' }}
+                value={fleet.selectedTenant || fleet.tenantId || 'tenant-a'}
+                onChange={(e) => fleet.setSelectedTenant(e.target.value)}
+                aria-label="Switch local Shield tenant"
+              >
+                {fleet.availableTenants.map(t => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <div className="mono ic-tiny ic-faint" style={{ wordBreak: 'break-all' }}>
+              tenant: {fleet.tenantId || 'not scoped'}
+            </div>
+          )}
+          {lastUpdated ? (
+            <div className="mono ic-tiny ic-faint">synced {lastUpdated}</div>
+          ) : null}
         </div>
       </aside>
 
@@ -175,16 +210,47 @@ export default function MainAppLayout() {
           <h1>{currentMeta.label}</h1>
           <div style={{ flex: 1 }} />
           <div className="ic-row">
-            <UpstreamPill label="Oracle" state={snapshot?.oracle?.state || 'unknown'} latencyMs={snapshot?.oracle?.latency_ms} />
-            <UpstreamPill label="BCC" state={snapshot?.bcc?.state || 'unknown'} latencyMs={snapshot?.bcc?.latency_ms} />
-            <UpstreamPill label="Shield" state={snapshot?.shield?.state || 'unknown'} latencyMs={snapshot?.shield?.latency_ms} />
-            <UpstreamPill label="Cortex" state={snapshot?.cortex?.state || 'unknown'} latencyMs={snapshot?.cortex?.latency_ms} />
+            <UpstreamPill
+              label="Oracle"
+              state={snapshot?.oracle?.state || 'unknown'}
+              latencyMs={snapshot?.oracle?.latency_ms}
+              title={`Oracle (${snapshot?.oracle?.source_target === 'local_fallback' ? 'Local Live' : 'Render'}): ${snapshot?.oracle?.detail || snapshot?.oracle?.state || 'unknown'}`}
+            />
+            <UpstreamPill
+              label="BCC"
+              state={snapshot?.bcc?.state || 'unknown'}
+              latencyMs={snapshot?.bcc?.latency_ms}
+              title={`BCC (${snapshot?.bcc?.source_target === 'local_fallback' ? 'Local Live :8000' : 'Render'}): ${snapshot?.bcc?.detail || snapshot?.bcc?.state || 'unknown'}`}
+            />
+            <UpstreamPill
+              label="Shield"
+              state={snapshot?.shield?.state || 'unknown'}
+              latencyMs={snapshot?.shield?.latency_ms}
+              title={`Shield (${snapshot?.shield?.source_target === 'local_fallback' ? 'Local Live :8435' : 'Render'}): ${snapshot?.shield?.detail || snapshot?.shield?.state || 'unknown'}`}
+            />
+            <UpstreamPill
+              label="Cortex"
+              state={snapshot?.cortex?.state || 'unknown'}
+              latencyMs={snapshot?.cortex?.latency_ms}
+              title={`Cortex (${snapshot?.cortex?.source_target === 'local_fallback' ? 'Local Live :10055' : 'Render'}): ${snapshot?.cortex?.detail || snapshot?.cortex?.state || 'unknown'}`}
+            />
+
+            <button
+              type="button"
+              className={`ic-btn ic-btn-sm ${autoRefresh ? 'ic-btn-primary' : ''}`}
+              onClick={() => setAutoRefresh(v => !v)}
+              title="Toggle 15s live telemetry polling (pauses when tab is hidden)"
+              aria-pressed={autoRefresh}
+            >
+              {autoRefresh ? <Pause size={12} /> : <Play size={12} />}
+              {autoRefresh ? 'Live' : 'Paused'}
+            </button>
 
             <button type="button" className="ic-btn ic-btn-sm" onClick={() => setCmdOpen(true)}>
               <Search size={13} /> Search <span className="ic-faint mono">⌘K</span>
             </button>
 
-            <button type="button" className="ic-btn ic-btn-sm" onClick={handleGlobalRefresh} disabled={refreshing} aria-label="Refresh all Render services">
+            <button type="button" className="ic-btn ic-btn-sm" onClick={handleGlobalRefresh} disabled={refreshing} aria-label="Refresh all live services">
               <RefreshCw size={13} />
             </button>
 

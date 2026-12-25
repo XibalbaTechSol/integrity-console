@@ -223,6 +223,59 @@ async def safe_get(
         )
 
 
+def _is_render_url(url: str) -> bool:
+    return "onrender.com" in (url or "").lower()
+
+
+async def safe_get_with_fallback(
+    primary_url: str,
+    fallback_url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    params: dict[str, Any] | None = None,
+    timeout: float = 8.0,
+    allow_plain_ok: bool = False,
+    client_factory: Any = httpx.AsyncClient,
+) -> tuple[ClassifiedResponse, dict[str, Any]]:
+    """Try primary URL first; only fall back when primary fails and fallback is set."""
+    primary = await safe_get(
+        primary_url,
+        headers=headers,
+        params=params,
+        timeout=timeout,
+        allow_plain_ok=allow_plain_ok,
+        client_factory=client_factory,
+    )
+    if primary.ok or not (fallback_url or "").strip():
+        return primary, {
+            "source_target": "render" if _is_render_url(primary_url) else "primary",
+            "primary_url": primary_url,
+            "primary_state": primary.state,
+            "primary_detail": primary.detail,
+        }
+    fb = await safe_get(
+        fallback_url,
+        headers=headers,
+        params=params,
+        timeout=timeout,
+        allow_plain_ok=allow_plain_ok,
+        client_factory=client_factory,
+    )
+    if fb.ok:
+        return fb, {
+            "source_target": "local_fallback",
+            "primary_url": primary_url,
+            "primary_state": primary.state,
+            "primary_detail": primary.detail,
+        }
+    return primary, {
+        "source_target": "render" if _is_render_url(primary_url) else "primary",
+        "primary_url": primary_url,
+        "primary_state": primary.state,
+        "primary_detail": f"{primary.detail or primary.state} (fallback also {fb.state})",
+    }
+
+
 async def safe_request(
     method: str,
     url: str,

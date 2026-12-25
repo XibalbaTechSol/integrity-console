@@ -200,3 +200,96 @@ async def test_cortex_snapshot_authenticated_when_api_key_set(monkeypatch: pytes
     assert saw_auth is True
     assert body["auth_state"] == "authenticated"
     assert body["status"]["memories"] == 42
+
+
+@pytest.mark.asyncio
+async def test_bcc_and_shield_fallback_transparency(monkeypatch: pytest.MonkeyPatch) -> None:
+    clear_proxy_cache()
+    settings = _make_settings().model_copy(
+        update={
+            "bcc_fallback_url": "http://127.0.0.1:8000",
+            "shield_fallback_url": "http://127.0.0.1:8435",
+            "shield_admin_token": "tok-test",
+            "shield_tenant_id": "tenant-a",
+        }
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if u.startswith("https://bcc.render.test"):
+            return httpx.Response(503, text="<html>Service Suspended</html>", headers={"content-type": "text/html"})
+        if u.startswith("http://127.0.0.1:8000/health"):
+            return httpx.Response(200, json={"status": "online", "mode": "shadow", "opa_reachable": True})
+        if u.startswith("https://shield.render.test"):
+            return httpx.Response(503, text="<html>Service Suspended</html>", headers={"content-type": "text/html"})
+        if u.startswith("http://127.0.0.1:8435/api/shield/health"):
+            return httpx.Response(200, json={"ok": True, "service": "xibalba-shield-backend"})
+        if u.startswith("http://127.0.0.1:8435/api/shield/cortex-outbox"):
+            return httpx.Response(200, json={"outbox": {"delivered_total": 6459, "dead_letter": 1000}})
+        if u.startswith("http://127.0.0.1:8435/api/shield/opa/policies"):
+            return httpx.Response(200, json={"daemon_status": "healthy", "loaded_policy_count": 5})
+        if u.startswith("http://127.0.0.1:8435/api/shield/hermes-status"):
+            return httpx.Response(200, json={"hermes": {"healthy": False, "health": "not_configured"}})
+        if u.startswith("http://127.0.0.1:8435/api/shield/dashboard-summary"):
+            return httpx.Response(200, json={"device_count": 1, "decisions_by_action": {"log_only": 100}})
+        return httpx.Response(200, json={"ok": True})
+
+    mock_transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(
+        render_routes,
+        "http_client_factory",
+        lambda **kwargs: httpx.AsyncClient(transport=mock_transport),
+    )
+
+    app = _build_test_app(settings, authed=True)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+        bcc_resp = await ac.get("/api/bcc/health")
+        sh_resp = await ac.get("/api/shield/snapshot")
+
+    assert bcc_resp.status_code == 200
+    bcc_body = bcc_resp.json()
+    assert bcc_body["source_target"] == "local_fallback"
+    assert bcc_body["primary_state"] == "suspended"
+    assert bcc_body["upstream_url"] == "http://127.0.0.1:8000" if "upstream_url" in bcc_body else bcc_body["url"].startswith("http://127.0.0.1:8000")
+    assert bcc_body["health"]["mode"] == "shadow"
+
+    assert sh_resp.status_code == 200
+    sh_body = sh_resp.json()
+    assert sh_body["source_target"] == "local_fallback"
+    assert sh_body["primary_state"] == "suspended"
+    assert sh_body["upstream_url"] == "http://127.0.0.1:8435"
+    assert sh_body["auth_state"] == "authenticated"
+    assert sh_body["cortex_outbox"]["outbox"]["delivered_total"] == 6459
+    assert sh_body["opa"]["loaded_policy_count"] == 5
+    assert sh_body["hermes"]["hermes"]["health"] == "not_configured"
+
+
+@pytest.mark.asyncio
+async def test_cortex_snapshot_degraded_on_status_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    clear_proxy_cache()
+    settings = _make_settings().model_copy(update={"cortex_api_key": "sc_live_test"})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/healthz":
+            return httpx.Response(200, json={"ok": True, "edition": "managed", "engine": "super-cortex"})
+        if request.url.path == "/api/status":
+            raise httpx.ReadTimeout("timed out", request=request)
+        return httpx.Response(200, json={"ok": True})
+
+    mock_transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(
+        render_routes,
+        "http_client_factory",
+        lambda **kwargs: httpx.AsyncClient(transport=mock_transport),
+    )
+
+    app = _build_test_app(settings, authed=True)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+        resp = await ac.get("/cortex-api/api/snapshot")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["state"] == "degraded"
+    assert "ReadTimeout" in (body["detail"] or "")
