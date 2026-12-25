@@ -146,7 +146,7 @@ async def list_agents(
 async def get_agent(
     agent_id: str, pool: asyncpg.Pool = Depends(get_pool), settings: Settings = Depends(get_settings)
 ) -> dict[str, Any]:
-    live = await oracle_client.oracle_get(f"/v1/agent/{agent_id}", settings)
+    live = await oracle_client.oracle_get(f"/v1/agent/{quote(agent_id, safe='')}", settings)
     if live.status == 200:
         return live.body
     if live.status == 404:
@@ -182,7 +182,7 @@ def _history_qs(bucket: str | None, since: str | None) -> str:
 @router.get("/v1/agent/{agent_id}/ais")
 async def get_agent_ais(agent_id: str, settings: Settings = Depends(get_settings)) -> dict[str, Any]:
     return await _oracle_passthrough(
-        f"/v1/agent/{quote(agent_id, safe=':')}/ais", settings, "no AIS reading for this agent"
+        f"/v1/agent/{quote(agent_id, safe='')}/ais", settings, "no AIS reading for this agent"
     )
 
 

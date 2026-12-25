@@ -23,7 +23,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import db, oracle_client, oracle_routes
+from app import db, oracle_client, oracle_routes, render_routes
 from app.ontology_validation import (
     OntologyGuardUnavailable,
     validate_agent_registration,
@@ -71,6 +71,7 @@ from app.security import (
 )
 
 app = FastAPI(title="integrity-userapi", version="0.1.0")
+app.include_router(render_routes.router)
 app.include_router(oracle_routes.router)
 
 # integrity-dashboard (the browser dashboard, task #21) is a cross-origin caller by
