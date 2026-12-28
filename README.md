@@ -184,7 +184,7 @@ the Oracle (`:8080`) and BCC (`:8000`); see the header of `docker-compose.yml`.
   ```
 - **End-to-End Suite** (Playwright; boots Vite on `:5189`):
   ```bash
-  cd console && npm run test-e2e
+  cd console && npm run test:e2e
   ```
 
 CI (`.github/workflows/ci.yml`) runs the backend and demo pytest suites plus

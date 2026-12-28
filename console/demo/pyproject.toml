@@ -28,7 +28,7 @@ packages = ["src/integrity_demo"]
 # scripts/check_pins.py rejects moving-branch sources): this was
 # integrity-core main HEAD when pinned; bump deliberately, in the same
 # PR as any code using newer SDK symbols.
-integrity-sdk = { git = "https://github.com/XibalbaTechSol/integrity-core", subdirectory = "integrity-sdk", rev = "0fd21bf56e801621f04f4f83127d24d3787412fd" }
+integrity-sdk = { git = "https://github.com/XibalbaTechSol/integrity-core", subdirectory = "integrity-sdk", rev = "integrity-sdk-v0.2.0" }
 
 [dependency-groups]
 dev = [
