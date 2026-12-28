@@ -18,7 +18,8 @@ def _graph(path):
         INSERT INTO sessions VALUES ('s9','did:sessiononly');
         INSERT INTO agent_devices VALUES ('d1','did:paired','Laptop','2026-11-03');
     """)
-    c.commit(); c.close()
+    c.commit()
+    c.close()
 
 
 def _tokens(path):
@@ -28,12 +29,14 @@ def _tokens(path):
         INSERT INTO ingest_tokens VALUES ('managed-api:codex@x.com', NULL, '["did:a","did:tokenonly"]', '%s', NULL);
         INSERT INTO ingest_tokens VALUES ('managed-api:old@x.com', 'did:revoked', NULL, '%s', '2026-10-01');
     """ % (TENANT, TENANT))
-    c.commit(); c.close()
+    c.commit()
+    c.close()
 
 
 def test_roster_is_the_union_cortex_serves(tmp_path):
     g, t = tmp_path / "g.sqlite3", tmp_path / "t.sqlite3"
-    _graph(g); _tokens(t)
+    _graph(g)
+    _tokens(t)
     by_id = {a["agent_id"]: a for a in cortex_agent_roster(g, t, TENANT)}
     assert set(by_id) == {"did:a", "did:cand", "did:empty", "did:sessiononly", "did:paired", "did:tokenonly"}
     assert by_id["did:cand"]["memories"] == 1       # candidate-only agent was previously dropped
@@ -44,7 +47,8 @@ def test_roster_is_the_union_cortex_serves(tmp_path):
 
 
 def test_roster_serves_without_identity_snapshot(tmp_path):
-    g = tmp_path / "g.sqlite3"; _graph(g)
+    g = tmp_path / "g.sqlite3"
+    _graph(g)
     assert "did:a" in {a["agent_id"] for a in cortex_agent_roster(g, None)}
 
 

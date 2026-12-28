@@ -14,11 +14,10 @@ from __future__ import annotations
 import asyncio
 import os
 import secrets
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import asyncpg
-import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -818,7 +817,7 @@ async def activate_policy_pack(
     user_id: str = Depends(get_current_user_id),
     pool: asyncpg.Pool = Depends(get_pool),
 ) -> PolicyPackResponse:
-    pack = await _owned_policy_pack(pool, user_id, pack_id)
+    await _owned_policy_pack(pool, user_id, pack_id)
     revision = await pool.fetchrow(
         "SELECT * FROM policy_revisions WHERE pack_id = $1 ORDER BY version DESC LIMIT 1", pack_id
     )
