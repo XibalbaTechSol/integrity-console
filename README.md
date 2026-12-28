@@ -2,7 +2,9 @@
 
 > The glass cockpit, verifiable operator interface, and administrative control surface for the Integrity Protocol and Xibalba Solutions AI agent fleet.
 
-[![CI](https://github.com/XibalbaTechSol/integrity-console/actions/workflows/ci.yml/badge.svg)](https://github.com/XibalbaTechSol/integrity-console/actions/workflows/ci.yml)
+[![CI](https://github.com/XibalbaTechSol/integrity-console/actions/workflows/ci.yml/badge.svg)](https://github.com/XibalbaTechSol/integrity-console/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+Developers: start with [Quick Start](#quick-start) below (or `make setup && make check` for the standardized workflow), then [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
 
 ---
 
