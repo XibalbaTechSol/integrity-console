@@ -637,7 +637,7 @@ async def revoke_api_key(
 
 @app.post("/agent-registration/validate")
 async def validate_agent_registration_payload(body: dict) -> dict:
-    """Check a registration payload against the shared v0.7 agent shape.
+    """Check a registration payload against the shared v0.8 agent shape.
 
     The console calls this before it submits anything to the Oracle, so a
     payload that would disagree across Shield, Cortex and Console is refused
@@ -653,7 +653,7 @@ async def validate_agent_registration_payload(body: dict) -> dict:
 
 @app.post("/erc8004-binding/validate")
 async def validate_erc8004_binding_payload(body: dict) -> dict:
-    """Validate an ERC-8004 passport credential against the v0.7 shape."""
+    """Validate an ERC-8004 passport credential against the v0.8 shape."""
     try:
         return validate_erc8004_binding(body)
     except OntologyGuardUnavailable as exc:

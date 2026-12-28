@@ -43,7 +43,8 @@ export interface DeviceAgentStatus {
   sources: string[];
   /** True for demo/seed personas: shown separately, never as part of the fleet. */
   synthetic: boolean;
-  // v0.6 / v0.7 identity / evidence / observed-state axis:
+  // v0.8 identity / evidence / observed-state axis (canonical DID classes
+  // DidClassSubject / DidClassKey):
   didClass?: string | null;
   ontologyVersion?: string;
   erc8004Identities: ShieldErc8004Identity[];
@@ -83,6 +84,18 @@ export interface ProtocolDoctorCheck {
   latencyMs: number;
   details: string;
   lastChecked: string;
+}
+
+/**
+ * Canonicalize the projection's DID class to the v0.8 names. Pre-v0.8 Shield
+ * projections still report the removed v0.7 labels (SubjectId / LegacyKeyId);
+ * normalize at this single mapping boundary so every component compares only
+ * xb:DidClassSubject / xb:DidClassKey.
+ */
+export function normalizeDidClass(didClass: string | null | undefined): string | null {
+  if (didClass === 'SubjectId') return 'DidClassSubject';
+  if (didClass === 'LegacyKeyId') return 'DidClassKey';
+  return didClass ?? null;
 }
 
 const HARNESS_LABELS: Record<string, string> = {
@@ -144,7 +157,7 @@ export function toDeviceAgentStatus(a: ShieldFleetAgent): DeviceAgentStatus {
     deploymentScope: a.deployment_scope,
     sources: a.sources || [],
     synthetic: Boolean(a.synthetic),
-    didClass: a.did_class,
+    didClass: normalizeDidClass(a.did_class),
     ontologyVersion: a.ontology_version,
     erc8004Identities: creds,
     erc8004: a.erc8004 || primaryCred,

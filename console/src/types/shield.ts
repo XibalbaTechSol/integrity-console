@@ -1,7 +1,7 @@
 /** One agent in GET /api/shield/agents -- the account-scoped fleet projection
  * (tenant enrollment + ontology FleetMembership snapshot, Oracle-enriched by DID).
  * Mirrors shield/backend/fleet_projection.py's projected dict (unified ontology,
- * v0.6 axis current in v0.7: subject / identity / principal / instance / evidence). */
+ * v0.8 axis: subject / identity / principal / instance / evidence). */
 export interface ShieldReasoningScope {
     tenants: string[];
     hosts: string[];
@@ -56,9 +56,11 @@ export interface ShieldFleetAgent {
     memory_scope: string | null;
     enrolled_at: string | null;
     last_seen_at: string | null;
-    /** SubjectId (durable) or LegacyKeyId (non-rotatable key pointer). */
+    /** DidClassSubject (durable) or DidClassKey (non-rotatable key pointer).
+     * Pre-v0.8 projections may still report SubjectId / LegacyKeyId; the
+     * console normalizes those to the v0.8 names in deviceAgents.ts. */
     did_class: string | null;
-    /** Ontology version reported by the projection (e.g. "0.7.0"). */
+    /** Ontology version reported by the projection (e.g. "0.8.0"). */
     ontology_version?: string;
     /** ERC-8004 passport credentials bound to this subject (never filtered). */
     erc8004_identities?: ShieldErc8004Identity[];

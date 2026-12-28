@@ -254,7 +254,7 @@ export function RegisterAgentModal({ onClose, onSuccess }: Props) {
         <div className="form-group">
           <label className="form-label" htmlFor="ra-tenant">Tenant</label>
           <input id="ra-tenant" className="input" value={tenant} onChange={(e) => setTenant(e.target.value)} placeholder="your-tenant-id" disabled={offchainDone} />
-          <small className="text-muted">The v0.7 ontology requires exactly one tenant per agent. Every surface must agree on it.</small>
+          <small className="text-muted">The v0.8 ontology requires exactly one current DID and one display name per agent; tenancy is a FleetMembership, not a registration property, so every surface must agree on this tenant.</small>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>

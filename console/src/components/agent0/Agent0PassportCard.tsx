@@ -126,7 +126,7 @@ export function Agent0PassportCard({
         {record.integrityDid && (
           <div>
             <span style={{ color: 'var(--text-secondary, #777)', display: 'block', fontSize: '0.75rem', marginBottom: '0.15rem' }}>
-              Durable Subject DID (xb:Subject · {record.integrityDid.startsWith('did:integrity:agent:') ? 'SubjectId' : 'LegacyKeyId'})
+              Durable Subject DID (xb:Subject · {record.integrityDid.startsWith('did:integrity:agent:') ? 'DidClassSubject' : 'DidClassKey'})
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
               <code style={{ fontFamily: 'monospace', color: record.integrityDid.startsWith('did:integrity:agent:') ? '#10b981' : '#f59e0b' }}>
@@ -146,7 +146,7 @@ export function Agent0PassportCard({
 
         <div>
           <span style={{ color: 'var(--text-secondary, #777)', display: 'block', fontSize: '0.75rem', marginBottom: '0.15rem' }}>
-            ERC-8004 Credential (v0.7 · Chain {record.chainId})
+            ERC-8004 Credential (v0.8 · Chain {record.chainId})
           </span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
             <code style={{ fontFamily: 'monospace', color: '#38bdf8' }}>Token #{record.tokenId}</code>
