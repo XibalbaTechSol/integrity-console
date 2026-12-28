@@ -10,6 +10,9 @@ on:
     # auto-deploys from; without it here, PRs into the live branch got no CI at all.
     branches: [main, fix/ui-consistency]
 
+permissions:
+  contents: read
+
 concurrency:
   group: integrity-console-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -20,6 +23,13 @@ env:
   UV_VERSION: "0.11.x"
 
 jobs:
+  pins:
+    name: shared dependency pins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check_pins.py
+
   userapi:
     name: backend (pytest)
     runs-on: ubuntu-latest

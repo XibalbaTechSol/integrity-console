@@ -1177,7 +1177,7 @@ dev = [
 requires-dist = [
     { name = "anthropic", specifier = ">=0.116.0" },
     { name = "fire", specifier = ">=0.7.1" },
-    { name = "integrity-sdk", extras = ["connector"], git = "https://github.com/XibalbaTechSol/integrity-core?subdirectory=integrity-sdk&branch=main" },
+    { name = "integrity-sdk", extras = ["connector"], git = "https://github.com/XibalbaTechSol/integrity-core?subdirectory=integrity-sdk&rev=0fd21bf56e801621f04f4f83127d24d3787412fd" },
     { name = "openai", specifier = ">=1.45.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2.0" },
     { name = "pydantic", specifier = ">=2.9.2" },
@@ -1191,7 +1191,7 @@ dev = [{ name = "pytest", specifier = ">=8.0.0" }]
 [[package]]
 name = "integrity-sdk"
 version = "0.1.0"
-source = { git = "https://github.com/XibalbaTechSol/integrity-core?subdirectory=integrity-sdk&branch=main#7f38bae8518cd1baa7d0d4bf70ab330540467016" }
+source = { git = "https://github.com/XibalbaTechSol/integrity-core?subdirectory=integrity-sdk&rev=0fd21bf56e801621f04f4f83127d24d3787412fd#0fd21bf56e801621f04f4f83127d24d3787412fd" }
 dependencies = [
     { name = "base58" },
     { name = "cryptography" },
