@@ -1,7 +1,7 @@
 /** One agent in GET /api/shield/agents -- the account-scoped fleet projection
  * (tenant enrollment + ontology FleetMembership snapshot, Oracle-enriched by DID).
- * Mirrors shield/backend/fleet_projection.py's projected dict (ontology v0.6:
- * subject / identity / principal / instance / evidence). */
+ * Mirrors shield/backend/fleet_projection.py's projected dict (unified ontology,
+ * v0.6 axis current in v0.7: subject / identity / principal / instance / evidence). */
 export interface ShieldReasoningScope {
     tenants: string[];
     hosts: string[];
