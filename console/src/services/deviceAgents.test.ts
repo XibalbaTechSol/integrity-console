@@ -32,7 +32,7 @@ const row = (overrides: Partial<ShieldFleetAgent> = {}): ShieldFleetAgent => ({
   memory_scope: null,
   enrolled_at: null,
   last_seen_at: null,
-  did_class: 'SubjectId',
+  did_class: 'DidClassSubject',
   asserted_by: 'local-control-plane',
   observed_on: ['shield'],
   liveness_state: null,
@@ -57,13 +57,20 @@ describe('toDeviceAgentStatus', () => {
     expect(toDeviceAgentStatus(row({ liveness_state: 'Quarantined' })).status).toBe('quarantined');
   });
 
-  it('keeps the v0.6 identity and evidence axis instead of dropping it', () => {
+  it('keeps the v0.8 identity and evidence axis instead of dropping it', () => {
     const agent = toDeviceAgentStatus(row());
-    expect(agent.didClass).toBe('SubjectId');
+    expect(agent.didClass).toBe('DidClassSubject');
     expect(agent.assertedBy).toBe('local-control-plane');
     expect(agent.observedOn).toEqual(['shield']);
     expect(agent.instanceLabel).toBe('xibalba.agy on ws-1');
     expect(agent.agentRole).toBe('EndpointEnforcerRole');
+  });
+
+  it('normalizes pre-v0.8 DID class labels to the canonical v0.8 names', () => {
+    expect(toDeviceAgentStatus(row({ did_class: 'SubjectId' })).didClass).toBe('DidClassSubject');
+    expect(toDeviceAgentStatus(row({ did_class: 'LegacyKeyId' })).didClass).toBe('DidClassKey');
+    expect(toDeviceAgentStatus(row({ did_class: 'DidClassKey' })).didClass).toBe('DidClassKey');
+    expect(toDeviceAgentStatus(row({ did_class: null })).didClass).toBeNull();
   });
 
   it('surfaces an identity conflict rather than collapsing hosts', () => {
@@ -75,13 +82,13 @@ describe('toDeviceAgentStatus', () => {
     expect(toDeviceAgentStatus(row({ harness: null })).harness).toBe('not reported');
   });
 
-  it('preserves v0.7 ERC-8004 passport credentials including revoked/pending without inventing token ids', () => {
+  it('preserves v0.8 ERC-8004 passport credentials including revoked/pending without inventing token ids', () => {
     const empty = toDeviceAgentStatus(row({ erc8004_identities: [], erc8004: null }));
     expect(empty.erc8004Identities).toEqual([]);
     expect(empty.erc8004).toBeNull();
 
     const withCreds = toDeviceAgentStatus(row({
-      ontology_version: '0.7.0',
+      ontology_version: '0.8.0',
       erc8004_identities: [
         {
           registry: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
@@ -100,7 +107,7 @@ describe('toDeviceAgentStatus', () => {
     }));
     expect(withCreds.erc8004Identities).toHaveLength(2);
     expect(withCreds.erc8004?.token_id).toBe('11429');
-    expect(withCreds.ontologyVersion).toBe('0.7.0');
+    expect(withCreds.ontologyVersion).toBe('0.8.0');
   });
 });
 

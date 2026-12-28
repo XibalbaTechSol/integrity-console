@@ -189,7 +189,7 @@ export interface OntologyValidationResult {
 }
 
 export const userapi = {
-    // v0.7 ontology guardrail: the shared agent-registration SHACL shape. Called before a
+    // v0.8 ontology guardrail: the shared agent-registration SHACL shape. Called before a
     // registration is submitted so Console, Shield, Cortex and the Oracle agree on the actor.
     validateAgentRegistration: (payload: Record<string, unknown>) =>
         request<OntologyValidationResult>('/agent-registration/validate', {
