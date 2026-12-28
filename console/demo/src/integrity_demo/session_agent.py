@@ -81,7 +81,7 @@ def main() -> int:
     pubkey = kp.public_bytes()
     did = f"did:integrity:{fingerprint_for_pubkey(pubkey)}"
     print(f"Xibalba session agent DID: {did}")
-    print(f"  (new operator identity — 0xabfeEaC…'s key is not on disk, disclosed not faked)")
+    print("  (new operator identity — 0xabfeEaC…'s key is not on disk, disclosed not faked)")
 
     try:
         reg = register_offchain(ORACLE_URL, did, kp)

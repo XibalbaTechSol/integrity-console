@@ -19,8 +19,9 @@ test-frontend: ## Frontend tests (vitest)
 test-backend: ## Backend tests (pytest)
 	cd backend && uv run pytest
 
-lint: ## ESLint the frontend
+lint: ## ESLint the frontend + Ruff the Python (backend env)
 	cd console && npm run lint
+	cd backend && uv run ruff check ..
 
 build: ## Build the frontend
 	cd console && npm run build

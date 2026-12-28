@@ -31,7 +31,7 @@ from uuid import uuid4
 
 import asyncpg
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app import oracle_client
 from app.config import Settings
