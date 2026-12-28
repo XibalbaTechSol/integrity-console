@@ -132,6 +132,8 @@ async def _shutdown() -> None:
         await pool.close()
 
 
+# Public liveness/readiness for this service is /health. /healthz is owned by
+# oracle_routes (auth-gated Oracle-compat mimic, standards round-5 parity note).
 @app.get("/health")
 async def health() -> dict:
     return {"status": "online", "service": "integrity-userapi"}

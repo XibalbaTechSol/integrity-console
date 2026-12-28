@@ -81,7 +81,7 @@ jobs:
           VITE_BCC_MIDDLEWARE_URL: http://localhost:8000
           VITE_CHAIN_ID: "31337"
           CI: "true"
-        run: npm run test-e2e
+        run: npm run test:e2e
 
       - name: Upload Playwright report
         if: always()

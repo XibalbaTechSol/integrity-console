@@ -83,7 +83,7 @@ Local service wiring (Oracle `:8080`, BCC `:8000`, user API `:8090`, Shield
 Playwright E2E suites reside in `e2e/` (the configs boot Vite themselves on `:5189`):
 ```bash
 # Run complete test suite
-npm run test-e2e
+npm run test:e2e
 
 # Run focused validation suite with HTML report
 npm run test:e2e:validation
