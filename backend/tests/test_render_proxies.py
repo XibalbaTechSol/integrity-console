@@ -6,7 +6,6 @@ without touching live Render services or requiring local Postgres :5435.
 
 from __future__ import annotations
 
-import json
 import urllib.parse
 
 import httpx
