@@ -1,15 +1,18 @@
 """Auth0 Universal Login: authorize/callback/session (the only auth).
 
-Auth0 itself is mocked at the verifier boundary (exchange_code / JWKS);
-token verification is exercised for real with a locally generated RS256
-keypair. Account creation/linking runs against the real test Postgres via
-the `client` fixture, same as test_auth.py.
+Auth0 itself is mocked at the verifier/urllib boundary (verify_token, the
+/oauth/token POST, and /userinfo); token verification is exercised for real
+with a locally generated RS256 keypair. Account creation/linking runs
+against the real test Postgres via the `client` fixture, same as
+test_auth.py.
 """
 
 from __future__ import annotations
 
+import json
 import time
 import urllib.parse
+import urllib.request
 
 import httpx
 import jwt
@@ -17,6 +20,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from app.auth0_flow import decode_flow_cookie, encode_flow_cookie, pkce_pair
+from app.main import _auth0_userinfo_claims
 from xibalba_auth0 import Auth0Error, Auth0Verifier
 from app.config import settings
 
@@ -133,7 +137,59 @@ def test_verify_token_accepts_valid_and_rejects_wrong_nonce_audience():
         verifier.verify_token(_signed_id_token(private_key, exp=int(time.time()) - 10))
 
 
-# --- Routes (mocked exchange, real DB) ----------------------------------------
+# --- Unit: /userinfo helper ----------------------------------------------------
+
+
+class _FakeHttpResponse:
+    def __init__(self, payload) -> None:
+        self._body = json.dumps(payload).encode("utf-8")
+
+    def read(self, _size: int = -1) -> bytes:
+        return self._body
+
+    def __enter__(self) -> _FakeHttpResponse:
+        return self
+
+    def __exit__(self, *args) -> bool:
+        return False
+
+
+def test_userinfo_claims_parses_and_never_raises(auth0_configured, monkeypatch):
+    seen = {}
+
+    def fake_urlopen(req, timeout=0):
+        seen["url"] = req.full_url
+        seen["auth"] = req.get_header("Authorization")
+        seen["timeout"] = timeout
+        return _FakeHttpResponse(
+            {"sub": "github|1", "email": "u@example.com", "email_verified": True}
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    claims = _auth0_userinfo_claims(settings, "access-token-1")
+    assert claims["email_verified"] is True
+    assert seen == {
+        "url": f"https://{DOMAIN}/userinfo",
+        "auth": "Bearer access-token-1",
+        "timeout": 15,
+    }
+
+    def failing_urlopen(req, timeout=0):
+        raise OSError("network down")
+
+    monkeypatch.setattr(urllib.request, "urlopen", failing_urlopen)
+    assert _auth0_userinfo_claims(settings, "access-token-1") == {}
+
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda req, timeout=0: _FakeHttpResponse(["not", "a", "dict"]),
+    )
+    assert _auth0_userinfo_claims(settings, "access-token-1") == {}
+    assert _auth0_userinfo_claims(settings, "") == {}
+
+
+# --- Routes (mocked exchange + userinfo, real DB) ------------------------------
 
 
 async def test_authorize_redirects_to_auth0_with_flow_cookie(
@@ -207,20 +263,47 @@ async def _authorize(client: httpx.AsyncClient) -> tuple[str, dict[str, str]]:
     return params["state"], {name: value}
 
 
+def _fake_token_urlopen(payload: dict):
+    def fake_urlopen(req, timeout=0):
+        assert req.full_url == f"https://{DOMAIN}/oauth/token"
+        assert timeout == 15
+        form = dict(
+            urllib.parse.parse_qsl(req.data.decode("utf-8"))
+        )
+        assert form["grant_type"] == "authorization_code"
+        assert form["client_id"] == CLIENT_ID
+        assert form["code"] == "auth-code-1"
+        assert form["redirect_uri"] == CALLBACK
+        assert form["code_verifier"]
+        return _FakeHttpResponse(payload)
+
+    return fake_urlopen
+
+
 async def test_callback_creates_user_sets_session_and_redirects(
     client: httpx.AsyncClient, db_pool, auth0_configured, monkeypatch
 ) -> None:
-    def fake_exchange(self, code, *, redirect_uri, code_verifier, expected_nonce=""):
-        assert code == "auth-code-1"
-        assert redirect_uri == CALLBACK
-        assert code_verifier and expected_nonce
+    def fake_verify(self, token, *, expected_nonce=""):
+        assert token == "fake-id-token"
+        assert expected_nonce
         return {
             "sub": "google-oauth2|777",
             "email": "callback@example.com",
             "email_verified": True,
         }
 
-    monkeypatch.setattr(Auth0Verifier, "exchange_code", fake_exchange)
+    def no_userinfo(settings_, access_token):  # pragma: no cover
+        raise AssertionError("/userinfo must not run for a verified ID token")
+
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        _fake_token_urlopen(
+            {"id_token": "fake-id-token", "access_token": "fake-access-token"}
+        ),
+    )
+    monkeypatch.setattr(Auth0Verifier, "verify_token", fake_verify)
+    monkeypatch.setattr("app.main._auth0_userinfo_claims", no_userinfo)
     state, cookies = await _authorize(client)
     resp = await client.get(
         "/auth/auth0/callback",
@@ -243,13 +326,54 @@ async def test_callback_creates_user_sets_session_and_redirects(
     assert wallet is not None
 
 
+async def test_callback_unverified_id_token_falls_back_to_userinfo(
+    client: httpx.AsyncClient, db_pool, auth0_configured, monkeypatch
+) -> None:
+    # The reported failure: the ID token omits email_verified entirely
+    # (some Google/GitHub tokens do), but /userinfo is verified.
+    def fake_verify(self, token, *, expected_nonce=""):
+        assert token == "fake-id-token"
+        return {"sub": "github|888", "email": "stale@example.com"}
+
+    def fake_userinfo(settings_, access_token):
+        assert access_token == "fake-access-token"
+        return {
+            "sub": "github|evil",  # must never override the verified sub
+            "email": "userinfo@example.com",
+            "email_verified": True,
+        }
+
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        _fake_token_urlopen(
+            {"id_token": "fake-id-token", "access_token": "fake-access-token"}
+        ),
+    )
+    monkeypatch.setattr(Auth0Verifier, "verify_token", fake_verify)
+    monkeypatch.setattr("app.main._auth0_userinfo_claims", fake_userinfo)
+    state, cookies = await _authorize(client)
+    resp = await client.get(
+        "/auth/auth0/callback",
+        params={"code": "auth-code-1", "state": state},
+        cookies=cookies,
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "http://localhost:5173/auth?auth0=complete"
+    row = await db_pool.fetchrow(
+        "SELECT auth0_sub FROM users WHERE email = $1", "userinfo@example.com"
+    )
+    assert row is not None and row["auth0_sub"] == "github|888"
+
+
 async def test_callback_state_mismatch_never_exchanges(
     client: httpx.AsyncClient, auth0_configured, monkeypatch
 ) -> None:
-    def fake_exchange(self, code, **kwargs):  # pragma: no cover
+    def fake_exchange(*args, **kwargs):  # pragma: no cover
         raise AssertionError("exchange must not run on state mismatch")
 
-    monkeypatch.setattr(Auth0Verifier, "exchange_code", fake_exchange)
+    monkeypatch.setattr("app.main._auth0_exchange_code_claims", fake_exchange)
     _, cookies = await _authorize(client)
     resp = await client.get(
         "/auth/auth0/callback",
@@ -286,6 +410,8 @@ async def test_session_links_existing_email_and_rejects_unverified(
         return claims_by_token[token]
 
     monkeypatch.setattr(Auth0Verifier, "verify_token", fake_verify)
+    # /userinfo finds nothing for these tokens: strict behaviour preserved.
+    monkeypatch.setattr("app.main._auth0_userinfo_claims", lambda settings_, token: {})
 
     resp = await client.post("/auth/auth0/session", json={"id_token": "good-token"})
     assert resp.status_code == 200
@@ -305,3 +431,30 @@ async def test_session_links_existing_email_and_rejects_unverified(
     assert resp.status_code == 401
     resp = await client.post("/auth/auth0/session", json={})
     assert resp.status_code == 400
+
+
+async def test_session_unverified_id_token_uses_userinfo_email(
+    client: httpx.AsyncClient, db_pool, auth0_configured, monkeypatch
+) -> None:
+    # ID token omits email_verified; /userinfo (called with the presented
+    # token) is verified, and its email wins over the ID token's.
+    def fake_verify(self, token, *, expected_nonce=""):
+        assert token == "access-token-9"
+        return {"sub": "google-oauth2|5555", "email": "stale@example.com"}
+
+    def fake_userinfo(settings_, access_token):
+        assert access_token == "access-token-9"
+        return {"email": "session-userinfo@example.com", "email_verified": True}
+
+    monkeypatch.setattr(Auth0Verifier, "verify_token", fake_verify)
+    monkeypatch.setattr("app.main._auth0_userinfo_claims", fake_userinfo)
+
+    resp = await client.post(
+        "/auth/auth0/session", json={"access_token": "access-token-9"}
+    )
+    assert resp.status_code == 200
+    row = await db_pool.fetchrow(
+        "SELECT auth0_sub FROM users WHERE email = $1",
+        "session-userinfo@example.com",
+    )
+    assert row is not None and row["auth0_sub"] == "google-oauth2|5555"
