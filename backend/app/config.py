@@ -80,7 +80,6 @@ class Settings(BaseSettings):
 
     # --- JWT auth ---
     jwt_secret: str = Field(default_factory=_generate_jwt_secret)
-    jwt_secret: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
     jwt_algorithm: str = "HS256"
     jwt_expiry_minutes: int = 60 * 24  # 24h
 
@@ -103,6 +102,13 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _validate_secure_transfer_urls(self) -> "Settings":
         _require_tls_url("ORACLE_URL", self.oracle_url, allow_insecure=self.allow_insecure_oracle_url)
+        _require_tls_url("BCC_MIDDLEWARE_URL", self.bcc_middleware_url)
+        _require_tls_url("CORTEX_URL", self.cortex_url)
+        _require_tls_url("SHIELD_BACKEND_URL", self.shield_backend_url)
+        _require_tls_url("ORACLE_FALLBACK_URL", self.oracle_fallback_url)
+        _require_tls_url("BCC_FALLBACK_URL", self.bcc_fallback_url)
+        _require_tls_url("SHIELD_FALLBACK_URL", self.shield_fallback_url)
+        _require_tls_url("CORTEX_FALLBACK_URL", self.cortex_fallback_url)
         parts = urlsplit(self.database_url)
         host = parts.hostname or ""
         if parts.scheme not in ("postgresql", "postgres") or not host:
@@ -163,10 +169,25 @@ class Settings(BaseSettings):
     shield_tenant_id: str = ""
     cortex_tenant_id: str = ""
 
+    # --- Render-deployed ecosystem components (read over HTTPS only) ---
+    bcc_middleware_url: str = "https://bcc-middleware-nb45.onrender.com"
+    bcc_admin_token: str = ""
+    cortex_url: str = "https://cortex-managed-pilot.onrender.com"
+    cortex_api_key: str = ""
+    upstream_timeout_seconds: float = 8.0
+
+    # Optional explicit local/secondary fallback URLs (empty in production so
+    # Render remains the sole target unless an operator opts in). Loopback
+    # http:// is permitted; remote URLs must use https://.
+    oracle_fallback_url: str = ""
+    bcc_fallback_url: str = ""
+    shield_fallback_url: str = ""
+    cortex_fallback_url: str = ""
+
     # Live Shield control plane for bridge routes the snapshot cannot model
     # (the account fleet projection). Server-side only: the browser never
-    # holds the Shield admin token. Either value unset fails closed with 503.
-    shield_backend_url: str = ""
+    # holds the Shield admin token.
+    shield_backend_url: str = "https://xibalba-shield.onrender.com"
     shield_admin_token: str = ""
     shield_timeout_seconds: float = 20.0
 
@@ -223,6 +244,8 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5189",
         "http://localhost:5193",
         "http://127.0.0.1:5193",
+        "http://localhost:14173",
+        "http://127.0.0.1:14173",
         "https://integrity-console-test-d8q0.onrender.com",
     ]
 

@@ -23,7 +23,12 @@ function readToken(path: string): string {
   return existsSync(path) ? readFileSync(path, 'utf8').trim() : ''
 }
 
-function withBearer(target: string, tokenFile: string, extra: ProxyOptions = {}): ProxyOptions {
+function withBearer(
+  target: string,
+  tokenFile: string,
+  extra: ProxyOptions = {},
+  defaultTenant?: string,
+): ProxyOptions {
   const token = readToken(tokenFile)
   return {
     target,
@@ -33,12 +38,25 @@ function withBearer(target: string, tokenFile: string, extra: ProxyOptions = {})
         // Replace, never forward, whatever Authorization the browser sent.
         request.removeHeader('Authorization')
         if (token) request.setHeader('Authorization', `Bearer ${token}`)
+        if (
+          defaultTenant &&
+          request.path &&
+          !request.path.includes('tenant_id=') &&
+          !request.path.startsWith('/api/shield/health') &&
+          !request.path.startsWith('/.well-known/')
+        ) {
+          const sep = request.path.includes('?') ? '&' : '?'
+          request.path = `${request.path}${sep}tenant_id=${encodeURIComponent(defaultTenant)}`
+        }
       })
     },
   }
 }
 
-const cortexUrl = process.env.DASHBOARD_CORTEX_URL ?? 'http://127.0.0.1:4174'
+const cortexUrl = process.env.DASHBOARD_CORTEX_URL ?? 'http://127.0.0.1:10055'
+const shieldDefaultTenant = process.env.DASHBOARD_SHIELD_TENANT_ID ?? 'tenant-a'
+const bccUrl = process.env.DASHBOARD_BCC_URL ?? 'http://127.0.0.1:8000'
+const userApiUrl = process.env.DASHBOARD_USERAPI_URL ?? 'http://127.0.0.1:8090'
 // The proxy attaches a bearer token server-side: refuse to send it over
 // plaintext to a non-loopback target.
 {
@@ -51,12 +69,36 @@ const cortexUrl = process.env.DASHBOARD_CORTEX_URL ?? 'http://127.0.0.1:4174'
 
 const proxy: Record<string, ProxyOptions> = {
   // Canonical Shield control plane (retired 8421/8765 must not be revived).
-  '/api/shield': withBearer('http://127.0.0.1:8435', shieldTokenFile, { changeOrigin: true }),
-  // Super-Cortex Studio & API (replaced legacy 8420 xibalba-cortex-local-api).
+  '/api/shield': withBearer('http://127.0.0.1:8435', shieldTokenFile, { changeOrigin: true }, shieldDefaultTenant),
+  // Live local BCC middleware (Bounded Context Constraints gate).
+  '/api/bcc/health': {
+    target: bccUrl,
+    changeOrigin: true,
+    rewrite: () => '/health',
+  },
+  '/api/bcc/spool/status': {
+    target: bccUrl,
+    changeOrigin: true,
+    rewrite: () => '/v1/audit/spool/status',
+  },
+  '/api/bcc/spool/receipts': {
+    target: bccUrl,
+    changeOrigin: true,
+    rewrite: (path) => path.replace(/^\/api\/bcc\/spool\/receipts/, '/v1/audit/spool/receipts'),
+  },
+  '/api/bcc/verify-token': {
+    target: bccUrl,
+    changeOrigin: true,
+    rewrite: () => '/v1/bcc/verify_token',
+  },
+  // Super-Cortex API & Studio (replaced legacy 8420 xibalba-cortex-local-api).
   '/cortex-api': withBearer(cortexUrl, cortexTokenFile, {
     changeOrigin: false,
     rewrite: (path) => path.replace(/^\/cortex-api/, ''),
   }),
+  // Optional local UserAPI passthrough when running backend on :8090.
+  '/api/system': { target: userApiUrl, changeOrigin: true },
+  '/v1': { target: userApiUrl, changeOrigin: true },
 }
 
 // https://vitejs.dev/config/

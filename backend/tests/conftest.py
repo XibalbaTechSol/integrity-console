@@ -152,7 +152,9 @@ class _FakeOracleServer:
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:  # noqa: N802
-                status, body = outer.responses.get(self.path, (404, b'{"error":"not found"}'))
+                from urllib.parse import unquote
+                hit = outer.responses.get(self.path) or outer.responses.get(unquote(self.path))
+                status, body = hit if hit is not None else (404, b'{"error":"not found"}')
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()

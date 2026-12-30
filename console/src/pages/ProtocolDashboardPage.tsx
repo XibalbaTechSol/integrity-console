@@ -1,679 +1,421 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ethers } from 'ethers';
+import { useMemo, useState } from 'react';
+import { useNavigate, useOutletContext } from 'react-router-dom';
+import { ExternalLink, LayoutGrid, List, RefreshCw } from 'lucide-react';
+import { useFleet } from '../context/FleetContext';
+import deployments from '../deployments.baseSepolia.json';
 import {
-  Activity,
-  ArrowRight,
-  Brain,
-  CheckCircle2,
-  ChevronRight,
-  Copy,
-  ExternalLink,
-  Flame,
-  KeyRound,
-  LockKeyhole,
-  RefreshCw,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  UsersRound,
-  Zap,
-} from 'lucide-react';
-
-import { useDashboard } from '../context/DashboardContext';
-import { FleetSummaryStrip } from '../components/fleet/FleetSummaryStrip';
+  AgentRoster,
+  DidChip,
+  EmptyState,
+  KpiCard,
+  Pill,
+  ServiceHealthCard,
+  type UnifiedAgent,
+} from '../components/v07/OntologyPrimitives';
+import type { SystemSnapshot, TelemetrySample } from '../services/systemSnapshot';
 import {
-  oracle,
-  type AisResponse,
-  type AgentResponse,
-  type AuditLogEntryDto,
-  type Erc8004BindingDto,
-  type ProvenanceEntryDto,
-  type WalletResponse,
-} from '../services/oracle';
-import { actorOf, onchainContractRows } from '../chain/v3';
-import { graphMemory, type MerkleRoot, type StoreStatus } from '../services/graphMemory';
-import {
-  shieldBackend,
-  type ShieldDashboardSummary,
-  type ShieldPolicyPackManifest,
-} from '../services/shieldBackend';
-import { readAgentBalances, type OnChainBalance } from '../integrity/wallet/chainClient';
-import { ALLOW_UNSCOPED_AGENT_DIRECTORY } from '../config';
-import './ProtocolDashboardPage.css';
+  classifyDid,
+  formatTimeAgo,
+  hasIdentityConflict,
+  normalizeBindingState,
+} from '../ontology/v07';
 
-const short = (value?: string | null, start = 10, end = 8) => {
-  if (!value) return 'Unavailable';
-  if (value.length <= start + end + 1) return value;
-  return `${value.slice(0, start)}…${value.slice(-end)}`;
-};
+interface OutletCtx {
+  snapshot: SystemSnapshot | null;
+  telemetryHistory?: TelemetrySample[];
+  refreshSnapshot: (force?: boolean) => Promise<void>;
+  inspectAgent: (a: UnifiedAgent) => void;
+}
 
-const copyText = async (value?: string | null) => {
-  if (!value) return;
-  try {
-    await navigator.clipboard?.writeText(value);
-  } catch {
-    // Clipboard access optional
+function LiveSparkline({
+  values,
+  color = 'var(--accent)',
+  label,
+}: {
+  values: Array<number | null>;
+  color?: string;
+  label: string;
+}) {
+  const nums = values.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  if (nums.length < 2) {
+    return (
+      <div className="ic-panel-inset ic-tiny ic-faint" style={{ height: 54, display: 'grid', placeItems: 'center' }}>
+        Collecting live samples ({nums.length}/2)…
+      </div>
+    );
   }
-};
-
-const formatItk = (value?: string | null) => {
-  if (!value) return '0.00';
-  try {
-    return parseFloat(ethers.formatEther(value)).toFixed(2);
-  } catch {
-    return value;
-  }
-};
-
+  const min = Math.min(...nums);
+  const max = Math.max(...nums);
+  const span = max - min || 1;
+  const w = 260;
+  const h = 44;
+  const pts = nums
+    .map((v, i) => {
+      const x = (i / (nums.length - 1)) * w;
+      const y = h - ((v - min) / span) * (h - 6) - 3;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+  const delta = nums[nums.length - 1] - nums[0];
+  return (
+    <div style={{ background: 'var(--bg-inset)', border: '1px solid var(--border)', borderRadius: 4, padding: '6px 8px' }}>
+      <div className="ic-row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
+        <span className="ic-tiny ic-faint">{label}</span>
+        <span className="mono ic-tiny" style={{ color: delta > 0 ? 'var(--ok)' : 'var(--text-dim)' }}>
+          {delta >= 0 ? `+${delta.toLocaleString()}` : delta.toLocaleString()} Δ
+        </span>
+      </div>
+      <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} role="img" aria-label={label} style={{ display: 'block' }}>
+        <polyline fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" points={pts} />
+      </svg>
+    </div>
+  );
+}
 
 export default function ProtocolDashboardPage() {
-  const { agents, selectedAgent, setSelectedAgent } = useDashboard();
-  const [ais, setAis] = useState<AisResponse | null>(null);
-  const [detail, setDetail] = useState<AgentResponse | null>(null);
-  const [wallet, setWallet] = useState<WalletResponse | null>(null);
-  const [ethBalance, setEthBalance] = useState<string | null>(null);
-  const [onChainBalance, setOnChainBalance] = useState<OnChainBalance | null>(null);
-  const [erc8004, setErc8004] = useState<Erc8004BindingDto | null>(null);
-  const [erc8004State, setErc8004State] = useState<'loading'|'loaded'|'unavailable'>('loading');
-  const [provenance, setProvenance] = useState<ProvenanceEntryDto[]>([]);
-  const [auditLog, setAuditLog] = useState<AuditLogEntryDto[]>([]);
-  const [cortex, setCortex] = useState<StoreStatus | null>(null);
-  const [merkle, setMerkle] = useState<MerkleRoot | null>(null);
-  const [shieldSummary, setShieldSummary] = useState<ShieldDashboardSummary | null>(null);
-  const [shieldPack, setShieldPack] = useState<ShieldPolicyPackManifest | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [refreshNonce, setRefreshNonce] = useState(0);
+  const navigate = useNavigate();
+  const fleet = useFleet();
+  const { snapshot, telemetryHistory = [], refreshSnapshot, inspectAgent } = useOutletContext<OutletCtx>();
+  const [rosterView, setRosterView] = useState<'cards' | 'table'>('cards');
 
-  useEffect(() => {
-    let active = true;
+  const realAgents = fleet.real;
+  const stats = useMemo(() => {
+    const subjectIds = realAgents.filter(a => classifyDid(a.id, a.didClass).id === 'SubjectId').length;
+    const legacyIds = realAgents.filter(a => classifyDid(a.id, a.didClass).id === 'LegacyKeyId').length;
+    const ercVerified = realAgents.filter(a =>
+      (a.erc8004Identities || []).some(c => normalizeBindingState(c.binding_state || c.binding_status).id === 'BindingVerified'),
+    ).length;
+    const conflicts = realAgents.filter(a => hasIdentityConflict(a as { identity_conflict?: boolean; hosts?: Array<unknown> })).length;
+    return { subjectIds, legacyIds, ercVerified, conflicts };
+  }, [realAgents]);
 
-    // Fetch cross-system backbone health: Shield + Cortex
-    Promise.allSettled([
-      shieldBackend.dashboardSummary('default'),
-      shieldBackend.getPolicyPack(),
-      graphMemory.status(),
-    ]).then(([shieldRes, packRes, cortexRes]) => {
-      if (!active) return;
-      if (shieldRes.status === 'fulfilled') setShieldSummary(shieldRes.value);
-      if (packRes.status === 'fulfilled') setShieldPack(packRes.value);
-      if (cortexRes.status === 'fulfilled') setCortex(cortexRes.value);
-    });
+  const oracle = snapshot?.oracle;
+  const bcc = snapshot?.bcc;
+  const shield = snapshot?.shield;
+  const cortex = snapshot?.cortex;
+  const auditLog = oracle?.audit_log || [];
+  const singletonEntries = Object.entries((deployments as { singletons?: Record<string, string> }).singletons || {});
 
-    return () => {
-      active = false;
-    };
-  }, [refreshNonce]);
+  const shSummary = shield?.summary as {
+    device_count?: number;
+    decisions_by_action?: Record<string, number>;
+    event_class_counts?: Record<string, number>;
+    exporter_status?: Array<{ device_id?: string; updated_at?: string; status?: Record<string, unknown> }>;
+  } | null | undefined;
+  const shTotalDecisions = Object.values(shSummary?.decisions_by_action || {}).reduce((acc, v) => acc + Number(v || 0), 0);
+  const shProcessEvents = Number(shSummary?.event_class_counts?.process_activity || 0);
+  const shExporter = shSummary?.exporter_status?.[0]?.status as {
+    sensors?: { attached?: boolean; attach_mode?: string; last_event_at?: string; lost_events?: number };
+    exporter?: { queue_depth?: number; export_failures?: number };
+    inventory?: { drift?: { changed?: boolean } };
+  } | undefined;
+  const shOutbox = (shield?.cortex_outbox as { outbox?: Record<string, number> } | null | undefined)?.outbox;
+  const shOpa = shield?.opa;
+  const spoolPending = Number(bcc?.spool?.pending ?? 0);
+  const spoolMax = Number(bcc?.spool?.max_rows ?? 0);
+  const spoolPct = spoolMax > 0 ? Math.min(100, Math.round((spoolPending / spoolMax) * 100)) : 0;
 
-  useEffect(() => {
-    if (!selectedAgent) return;
-    let active = true;
-    setEthBalance(null);
-    setOnChainBalance(null);
-    setErc8004(null);
-    setErc8004State('loading');
-    setProvenance([]);
-    setAuditLog([]);
-    setLoading(true);
-
-    Promise.allSettled([
-      oracle.getAis(selectedAgent.id),
-      oracle.getAgent(selectedAgent.id),
-      oracle.getWallet(selectedAgent.id),
-      oracle.getErc8004(selectedAgent.id),
-      oracle.getProvenance(selectedAgent.id),
-      oracle.getAuditLog(selectedAgent.id, 10),
-      graphMemory.sessions(1, selectedAgent.id, selectedAgent.store_id),
-    ])
-      .then(([aisRes, detailRes, walletRes, ercRes, provRes, auditRes, sessRes]) => {
-        if (!active) return;
-        if (aisRes.status === 'fulfilled') setAis(aisRes.value);
-        if (detailRes.status === 'fulfilled') {
-          setDetail(detailRes.value);
-          const sovereignAgent = actorOf(detailRes.value);
-          if (sovereignAgent && ethers.isAddress(sovereignAgent)) {
-            readAgentBalances(sovereignAgent)
-              .then((bal) => {
-                if (!active) return;
-                setOnChainBalance(bal);
-                setEthBalance(bal.eth);
-              })
-              .catch(() => active && setEthBalance(null));
-          }
-        }
-        if (walletRes.status === 'fulfilled') setWallet(walletRes.value);
-        if (ercRes.status === 'fulfilled') { setErc8004(ercRes.value); setErc8004State('loaded'); } else setErc8004State('unavailable');
-        if (provRes.status === 'fulfilled') setProvenance(provRes.value);
-        if (auditRes.status === 'fulfilled') setAuditLog(auditRes.value);
-        if (sessRes.status === 'fulfilled' && sessRes.value[0]) {
-          graphMemory
-            .sessionMerkleRoot(sessRes.value[0].external_session_id)
-            .then((root) => active && setMerkle(root))
-            .catch(() => undefined);
-        }
-      })
-      .finally(() => active && setLoading(false));
-
-    return () => {
-      active = false;
-    };
-  }, [selectedAgent, refreshNonce]);
-
-  const actor = actorOf(detail);
-  const primitiveRows = useMemo(() => onchainContractRows(detail), [detail]);
+  const sourceTag = (src?: string) => (src === 'local_fallback' ? 'Local Live' : 'Render');
 
   return (
-    <div className="protocol-app-inner" style={{ display: 'flex', flexDirection: 'column', gap: '20px', padding: '24px' }}>
-      {/* ─── SYSTEM STATUS PULSE BAR ────────────────────────────────────── */}
-      <section
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-          gap: '14px',
-        }}
-      >
-        <div
-          style={{
-            background: 'rgba(15, 23, 42, 0.75)',
-            border: '1px solid rgba(59, 130, 246, 0.25)',
-            borderRadius: 0,
-            padding: '16px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: 0,
-                background: 'rgba(59, 130, 246, 0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#60a5fa',
-              }}
-            >
-              <Zap size={20} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700 }}>
-                Integrity Backbone
-              </div>
-              <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#f8fafc' }}>
-                Base Sepolia (84532)
-              </div>
-            </div>
-          </div>
-          <span
-            style={{
-              padding: '4px 8px',
-              borderRadius: 0,
-              fontSize: '0.75rem',
-              fontWeight: 700,
-              background: 'rgba(34, 197, 94, 0.15)',
-              color: '#4ade80',
-              border: '1px solid rgba(34, 197, 94, 0.3)',
-            }}
-          >
-            ACTIVE
-          </span>
+    <div>
+      <div className="ic-head">
+        <div>
+          <h2>Integrity Protocol Command Center</h2>
+          <p>
+            Unified v0.7 view of <span className="mono">integrity-core</span> deployed on Render alongside live snapshots of Xibalba Shield and Super-Cortex.
+          </p>
         </div>
-
-        <div
-          style={{
-            background: 'rgba(15, 23, 42, 0.75)',
-            border: '1px solid rgba(168, 85, 247, 0.25)',
-            borderRadius: 0,
-            padding: '16px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: 0,
-                background: 'rgba(168, 85, 247, 0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#c084fc',
-              }}
-            >
-              <Brain size={20} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700 }}>
-                Super-Cortex Fabric
-              </div>
-              <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#f8fafc' }}>
-                {selectedAgent?.namespace_state === 'unavailable'
-                  ? 'Namespace unavailable'
-                  : typeof selectedAgent?.memory_count === 'number'
-                    ? `${selectedAgent.memory_count.toLocaleString()} Memories`
-                    : cortex?.available === false
-                      ? 'Cortex unavailable'
-                      : cortex && typeof (cortex.memory_count ?? cortex.memories) === 'number'
-                        ? `${(cortex.memory_count ?? cortex.memories)!.toLocaleString()} Memories (store total)`
-                        : 'Memory count unavailable'}
-              </div>
-            </div>
-          </div>
-          <Link
-            to="/cortex"
-            style={{
-              padding: '4px 8px',
-              borderRadius: 0,
-              fontSize: '0.75rem',
-              fontWeight: 700,
-              background: 'rgba(168, 85, 247, 0.15)',
-              color: '#d8b4fe',
-              border: '1px solid rgba(168, 85, 247, 0.3)',
-              textDecoration: 'none',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-            }}
+        <div className="ic-row">
+          <Pill tone="accent">ONTOLOGY v0.7.0</Pill>
+          <button
+            type="button"
+            className="ic-btn ic-btn-sm"
+            onClick={() => { fleet.refresh(); refreshSnapshot(true); }}
           >
-            EXPLORE <ArrowRight size={12} />
-          </Link>
+            <RefreshCw size={12} /> Refresh All
+          </button>
         </div>
+      </div>
 
-        <div
-          style={{
-            background: 'rgba(15, 23, 42, 0.75)',
-            border: '1px solid rgba(239, 68, 68, 0.25)',
-            borderRadius: 0,
-            padding: '16px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: 0,
-                background: 'rgba(239, 68, 68, 0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#f87171',
-              }}
-            >
-              <ShieldCheck size={20} />
-            </div>
+      {/* Live 4-Component Matrix */}
+      <div className="ic-grid-4">
+        <ServiceHealthCard
+          title="Integrity Oracle"
+          url={oracle?.upstream_url || 'https://integrity-oracle-7klo.onrender.com'}
+          state={oracle?.state || 'unknown'}
+          latencyMs={oracle?.latency_ms}
+          detail={oracle?.detail}
+          metrics={[
+            { label: 'Source', value: sourceTag(oracle?.source_target) },
+            { label: 'Base Sepolia Block', value: oracle?.directory?.block_number != null ? `#${oracle.directory.block_number.toLocaleString()}` : '—' },
+          ]}
+          action={<button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/identity')}>Directory →</button>}
+        />
+        <ServiceHealthCard
+          title="BCC Middleware"
+          url={bcc?.upstream_url || 'https://bcc-middleware-nb45.onrender.com'}
+          state={bcc?.state || 'unknown'}
+          latencyMs={bcc?.latency_ms}
+          detail={bcc?.primary_state && bcc.source_target === 'local_fallback' ? `Render ${bcc.primary_state}; serving live local BCC.` : bcc?.detail}
+          metrics={[
+            { label: `Mode (${sourceTag(bcc?.source_target)})`, value: bcc?.health?.mode || '—' },
+            { label: 'Spool Pending', value: bcc?.spool?.pending != null ? bcc.spool.pending.toLocaleString() : '—' },
+          ]}
+          action={<button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/gate')}>BCC Gate →</button>}
+        />
+        <ServiceHealthCard
+          title="Shield Telemetry"
+          url={shield?.upstream_url || 'https://xibalba-shield.onrender.com'}
+          state={shield?.state || 'unknown'}
+          latencyMs={shield?.latency_ms}
+          detail={shield?.primary_state && shield.source_target === 'local_fallback' ? `Render ${shield.primary_state}; serving live local Shield.` : shield?.detail}
+          metrics={[
+            { label: `Source`, value: `${sourceTag(shield?.source_target)} · ${shield?.auth_state || '—'}` },
+            { label: 'Decisions', value: shSummary ? shTotalDecisions.toLocaleString() : '—' },
+          ]}
+          action={<button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/shield')}>Telemetry →</button>}
+        />
+        <ServiceHealthCard
+          title="Cortex Snapshot"
+          url={cortex?.upstream_url || 'https://cortex-managed-pilot.onrender.com'}
+          state={cortex?.state || 'unknown'}
+          latencyMs={cortex?.latency_ms}
+          detail={cortex?.detail}
+          metrics={[
+            { label: 'Source', value: sourceTag(cortex?.source_target) },
+            { label: 'Outbox Delivered', value: shOutbox?.delivered_total != null ? shOutbox.delivered_total.toLocaleString() : (cortex?.status?.memories ?? '—') },
+          ]}
+          action={<button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/cortex')}>Snapshot →</button>}
+        />
+      </div>
+
+      {/* Live API Endpoint Provenance Strip */}
+      <div className="ic-panel" style={{ padding: '9px 14px', fontSize: 11 }} >
+        <div className="ic-row mono ic-muted" style={{ justifyContent: 'space-between', gap: '4px 16px' }}>
+          <span><strong style={{ color: 'var(--text)' }}>Live Sources:</strong></span>
+          <span>Shield → {shield?.upstream_url || '—'} ({sourceTag(shield?.source_target)})</span>
+          <span>BCC → {bcc?.upstream_url || '—'} ({sourceTag(bcc?.source_target)})</span>
+          <span>Chain → https://sepolia.base.org</span>
+          <span>Cortex → {cortex?.upstream_url || '—'} ({cortex?.state || '—'})</span>
+          <span>Oracle → {oracle?.upstream_url || '—'} ({oracle?.state || '—'})</span>
+        </div>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="ic-grid-4">
+        <KpiCard label="Real Account Agents" value={realAgents.length} sub={`${stats.subjectIds} SubjectId · ${stats.legacyIds} LegacyKeyId`} tone="accent" />
+        <KpiCard label="ERC-8004 Verified" value={stats.ercVerified} sub="Passport credentials bound" tone={stats.ercVerified > 0 ? 'ok' : undefined} />
+        <KpiCard label="Host Conflicts" value={stats.conflicts} sub="xb:runsOn uniqueness" tone={stats.conflicts > 0 ? 'err' : 'ok'} />
+        <KpiCard label="Base Sepolia Singletons" value={singletonEntries.length} sub="chainId 84532" />
+      </div>
+
+      {/* Live Telemetry & Enforcement Pipeline */}
+      <div className="ic-grid-2">
+        <section className="ic-panel" style={{ marginBottom: 0 }}>
+          <div className="ic-panel-head">
             <div>
-              <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700 }}>
-                Shield Defense Grid
+              <h3>Live Shield eBPF &amp; Decision Pipeline</h3>
+              <p className="ic-tiny ic-muted">Tenant: <span className="mono">{shield?.tenant_id || fleet.tenantId || 'not scoped'}</span></p>
+            </div>
+            <Pill tone={shExporter?.sensors?.attached ? 'ok' : 'muted'}>
+              {shExporter?.sensors?.attached ? 'eBPF Attached' : 'No Active Sensor'}
+            </Pill>
+          </div>
+          <div className="ic-kv-grid">
+            <div className="ic-kv">
+              <div className="ic-kv-k">Decisions Recorded</div>
+              <div className="ic-kv-v mono">{shSummary ? shTotalDecisions.toLocaleString() : '—'}</div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">Process Activity Events</div>
+              <div className="ic-kv-v mono">{shSummary ? shProcessEvents.toLocaleString() : '—'}</div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">OPA Policies (Rego v1)</div>
+              <div className="ic-kv-v mono">
+                {shOpa?.loaded_policy_count != null ? `${shOpa.loaded_policy_count} · v${shOpa.opa_version || '?'}` : '—'}
               </div>
-              <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#f8fafc' }}>
-                {shieldPack?.version ? `Pack v${shieldPack.version}` : 'eBPF Enforcing'}
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">Exporter Queue Depth</div>
+              <div className="ic-kv-v mono">{shExporter?.exporter?.queue_depth != null ? shExporter.exporter.queue_depth.toLocaleString() : '—'}</div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">Cortex Outbox Delivered</div>
+              <div className="ic-kv-v mono">{shOutbox?.delivered_total != null ? shOutbox.delivered_total.toLocaleString() : '—'}</div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">Outbox Drops / Dead-Letter</div>
+              <div className="ic-kv-v mono" style={{ color: (shOutbox?.dead_letter || 0) > 0 ? 'var(--warn)' : undefined }}>
+                {shOutbox ? `${(shOutbox.capacity_dropped_total ?? 0).toLocaleString()} / ${(shOutbox.dead_letter ?? 0).toLocaleString()}` : '—'}
               </div>
             </div>
           </div>
-          <Link
-            to="/shield"
-            style={{
-              padding: '4px 8px',
-              borderRadius: 0,
-              fontSize: '0.75rem',
-              fontWeight: 700,
-              background: 'rgba(239, 68, 68, 0.15)',
-              color: '#fca5a5',
-              border: '1px solid rgba(239, 68, 68, 0.3)',
-              textDecoration: 'none',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-            }}
-          >
-            DEFENSE <ArrowRight size={12} />
-          </Link>
+        </section>
+
+        <section className="ic-panel" style={{ marginBottom: 0 }}>
+          <div className="ic-panel-head">
+            <div>
+              <h3>Live BCC Gate &amp; Audit Spool</h3>
+              <p className="ic-tiny ic-muted">Bounded Context Constraints · <span className="mono">{sourceTag(bcc?.source_target)}</span></p>
+            </div>
+            <Pill tone={bcc?.health?.mode === 'enforce' ? 'ok' : bcc?.ok ? 'warn' : 'muted'}>
+              {bcc?.health?.mode || 'unavailable'}
+            </Pill>
+          </div>
+          <div className="ic-kv-grid">
+            <div className="ic-kv">
+              <div className="ic-kv-k">OPA / Chain Reachable</div>
+              <div className="ic-kv-v mono">
+                {bcc?.health ? `${bcc.health.opa_reachable ? 'YES' : 'NO'} / ${bcc.health.chain_reachable ? 'YES' : 'NO'}` : '—'}
+              </div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">Pending Anchor Batch</div>
+              <div className="ic-kv-v mono">{bcc?.health?.pending_batch_size ?? '—'}</div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">Spool Dropped Total</div>
+              <div className="ic-kv-v mono" style={{ color: (bcc?.spool?.dropped_total || 0) > 0 ? 'var(--warn)' : undefined }}>
+                {bcc?.spool?.dropped_total != null ? bcc.spool.dropped_total.toLocaleString() : '—'}
+              </div>
+            </div>
+            <div className="ic-kv">
+              <div className="ic-kv-k">Spool Fill</div>
+              <div className="ic-kv-v mono">
+                {bcc?.spool ? `${spoolPending.toLocaleString()} / ${spoolMax.toLocaleString()} (${spoolPct}%)` : '—'}
+              </div>
+            </div>
+          </div>
+          {spoolMax > 0 ? (
+            <div className="ic-bar" style={{ marginTop: 10 }}>
+              <div className="ic-bar-fill" style={{ width: `${spoolPct}%`, background: spoolPct >= 90 ? 'var(--err)' : spoolPct >= 60 ? 'var(--warn)' : 'var(--accent)' }} />
+            </div>
+          ) : null}
+        </section>
+      </div>
+
+      {/* Live Rolling Telemetry Sparklines */}
+      <section className="ic-panel">
+        <div className="ic-panel-head">
+          <div>
+            <h3>Live Rolling Telemetry Stream</h3>
+            <p className="ic-tiny ic-muted">Real samples collected every 10s (zero synthetic padding). Window: {telemetryHistory.length}/24 samples.</p>
+          </div>
+          <div className="ic-row">
+            <button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/wallets')}>Wallets &amp; Treasury →</button>
+            <button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/contracts')}>Deployed Contracts →</button>
+          </div>
+        </div>
+        <div className="ic-grid-3" style={{ marginBottom: 0 }}>
+          <LiveSparkline
+            label="Shield Policy Decisions"
+            values={telemetryHistory.map(s => s.decisions)}
+            color="var(--accent)"
+          />
+          <LiveSparkline
+            label="BCC Spool Drops"
+            values={telemetryHistory.map(s => s.bccDropped)}
+            color="var(--warn)"
+          />
+          <LiveSparkline
+            label="Shield Latency (ms)"
+            values={telemetryHistory.map(s => s.shieldLatencyMs)}
+            color="var(--ok)"
+          />
         </div>
       </section>
 
-      {/* ─── AGENT IDENTITY MESH SUMMARY ─────────────────────────────────── */}
-      <section
-        style={{
-          background: 'rgba(15, 23, 42, 0.6)',
-          border: '1px solid var(--glass-border)',
-          borderRadius: 0,
-          padding: '20px',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+      {/* PRIMARY HERO: Above-the-Fold Account Fleet Agent Roster */}
+      <section className="ic-panel">
+        <div className="ic-panel-head">
           <div>
-            <h2 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <UsersRound size={18} style={{ color: '#38bdf8' }} /> Autonomous Agent Identity Mesh
-            </h2>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-              Canonical Triad & Shield Defense Pair bound to individual Ed25519 DIDs with mutual A2A verification.
+            <h3>Account Fleet &amp; Subjects</h3>
+            <p>
+              Canonical <span className="mono">xb:FleetMembership</span> projection (<span className="mono">GET /api/shield/agents</span>) — click any agent to open the live v0.7 Subject Inspector.
             </p>
           </div>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button
-              onClick={() => setRefreshNonce((n) => n + 1)}
-              style={{
-                background: 'rgba(255, 255, 255, 0.05)',
-                border: '1px solid var(--glass-border)',
-                color: 'var(--text-primary)',
-                borderRadius: 0,
-                padding: '6px 12px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '0.8rem',
-              }}
-            >
-              <RefreshCw size={14} /> Refresh
+          <div className="ic-row">
+            <button type="button" className={`ic-btn ic-btn-sm ${rosterView === 'cards' ? 'ic-btn-primary' : ''}`} onClick={() => setRosterView('cards')}>
+              <LayoutGrid size={12} /> Cards
             </button>
-            <Link
-              to="/identity"
-              style={{
-                background: '#2563eb',
-                color: '#fff',
-                borderRadius: 0,
-                padding: '6px 14px',
-                textDecoration: 'none',
-                fontWeight: 700,
-                fontSize: '0.8rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}
-            >
-              Identity Hub <ArrowRight size={14} />
-            </Link>
+            <button type="button" className={`ic-btn ic-btn-sm ${rosterView === 'table' ? 'ic-btn-primary' : ''}`} onClick={() => setRosterView('table')}>
+              <List size={12} /> Table
+            </button>
+            <button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/identity')}>
+              Manage Subjects
+            </button>
           </div>
         </div>
-
-        <FleetSummaryStrip />
+        <AgentRoster
+          agents={fleet.agents as unknown as UnifiedAgent[]}
+          viewMode={rosterView}
+          onSelect={inspectAgent}
+          unavailable={fleet.error}
+        />
       </section>
 
-      {/* ─── SELECTED AGENT 360 & CROSS-SYSTEM INTELLIGENCE ─────────────── */}
-      <section
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(320px, 1fr) minmax(320px, 1fr)',
-          gap: '20px',
-        }}
-      >
-        {/* Left Column: Agent 360 & On-Chain Custody */}
-        <div
-          style={{
-            background: 'rgba(15, 23, 42, 0.6)',
-            border: '1px solid var(--glass-border)',
-            borderRadius: 0,
-            padding: '20px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '16px',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-            <div>
-              <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 800 }}>
-                Active Agent Inspection
-              </span>
-              <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#f8fafc', margin: '4px 0 0' }}>
-                {selectedAgent?.alias || selectedAgent?.name || (selectedAgent ? short(selectedAgent.id, 14, 8) : 'No agent selected')}
-              </h3>
+      <div className="ic-grid-2">
+        <section className="ic-panel" style={{ marginBottom: 0 }}>
+          <div className="ic-panel-head">
+            <h3>Recent Oracle Audit Log</h3>
+            <button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/evidence')}>Provenance →</button>
+          </div>
+          {auditLog.length === 0 ? (
+            <EmptyState
+              title="No audit log entries returned"
+              description={oracle?.ok ? 'Oracle returned zero audit log records.' : (oracle?.detail || 'Integrity Oracle currently unavailable.')}
+            />
+          ) : (
+            <div className="ic-table-wrap">
+              <table className="ic-table">
+                <thead>
+                  <tr><th>Agent</th><th>Event</th><th>When</th></tr>
+                </thead>
+                <tbody>
+                  {auditLog.slice(0, 8).map((row, idx) => (
+                    <tr key={String(row.id || idx)}>
+                      <td><DidChip value={String(row.agent_id || '')} showClass={false} /></td>
+                      <td className="mono ic-tiny">{String(row.intent_type || row.event_type || row.decision || '—')}</td>
+                      <td className="ic-tiny ic-muted">{formatTimeAgo(String(row.created_at || row.timestamp || ''))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-            <div
-              style={{
-                textAlign: 'right',
-                background: 'rgba(30, 41, 59, 0.8)',
-                padding: '8px 14px',
-                borderRadius: 0,
-                border: '1px solid rgba(59, 130, 246, 0.3)',
-              }}
-            >
-              <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', color: '#94a3b8', fontWeight: 700 }}>
-                AIS Score
-              </div>
-              <div style={{ fontSize: '1.4rem', fontWeight: 900, color: '#38bdf8' }}>
-                {ais?.ais == null ? '—' : ais.ais.toFixed(1)}
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}> / 100</span>
-              </div>
+          )}
+        </section>
+
+        <section className="ic-panel" style={{ marginBottom: 0 }}>
+          <div className="ic-panel-head">
+            <h3>Base Sepolia v3 Singletons</h3>
+            <div className="ic-row">
+              <Pill tone="muted">{singletonEntries.length} contracts</Pill>
+              <button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/contracts')}>Full Viewer →</button>
             </div>
           </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                padding: '10px 14px',
-                background: 'rgba(30, 41, 59, 0.4)',
-                borderRadius: 0,
-                fontSize: '0.85rem',
-              }}
-            >
-              <span style={{ color: 'var(--text-muted)' }}>ERC-8004 DID</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <code style={{ color: '#38bdf8' }}>{short(selectedAgent?.id, 14, 8)}</code>
-                <button
-                  onClick={() => void copyText(selectedAgent?.id)}
-                  style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
-                >
-                  <Copy size={13} />
-                </button>
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                padding: '10px 14px',
-                background: 'rgba(30, 41, 59, 0.4)',
-                borderRadius: 0,
-                fontSize: '0.85rem',
-              }}
-            >
-              <span style={{ color: 'var(--text-muted)' }}>Sovereign Actor</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <code style={{ color: '#4ade80' }}>{short(actor, 12, 6)}</code>
-                <button
-                  onClick={() => void copyText(actor)}
-                  style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
-                >
-                  <Copy size={13} />
-                </button>
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                padding: '10px 14px',
-                background: 'rgba(30, 41, 59, 0.4)',
-                borderRadius: 0,
-                fontSize: '0.85rem',
-              }}
-            >
-              <span style={{ color: 'var(--text-muted)' }}>Passport Status</span>
-              <span style={{ color: erc8004?.binding_status === 'verified' ? '#4ade80' : '#f59e0b', fontWeight: 700 }}>
-                {erc8004?.binding_status === 'verified'
-                  ? `Verified On-Chain${erc8004.agent_token_id ? ` · Token #${erc8004.agent_token_id}` : ''}`
-                  : erc8004State === 'unavailable'
-                    ? 'Passport unavailable'
-                    : erc8004State === 'loading'
-                      ? 'Checking passport…'
-                      : detail
-                        ? `Off-Chain · Tier ${detail.verification_tier}`
-                        : selectedAgent?.verification_tier_known
-                          ? `Off-Chain · Tier ${selectedAgent.verification_tier}`
-                          : 'Tier not reported'}
-              </span>
-            </div>
+          <div className="ic-table-wrap" style={{ maxHeight: 290, overflowY: 'auto' }}>
+            <table className="ic-table">
+              <thead>
+                <tr><th>Contract</th><th>Address</th></tr>
+              </thead>
+              <tbody>
+                {singletonEntries.slice(0, 12).map(([name, addr]) => (
+                  <tr key={name}>
+                    <td className="ic-small" style={{ fontWeight: 600 }}>{name}</td>
+                    <td className="mono ic-tiny">
+                      <a href={`https://sepolia.basescan.org/address/${addr}`} target="_blank" rel="noreferrer" className="ic-row" style={{ gap: 4 }}>
+                        {addr.slice(0, 10)}…{addr.slice(-6)} <ExternalLink size={11} />
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-
-          <div
-            style={{
-              padding: '14px',
-              borderRadius: 0,
-              background: 'rgba(30, 41, 59, 0.4)',
-              border: '1px solid rgba(255, 255, 255, 0.05)',
-            }}
-          >
-            <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>
-              On-Chain Sovereign Balances (Base Sepolia)
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
-              <div>
-                <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>ETH Gas</div>
-                <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#f8fafc' }}>
-                  {ethBalance ? parseFloat(ethBalance).toFixed(4) : '0.0000'}
-                </div>
-              </div>
-              <div>
-                <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>ITK Bond</div>
-                <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#f8fafc' }}>
-                  {formatItk(onChainBalance?.itk)}
-                </div>
-              </div>
-              <div>
-                <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Block Height</div>
-                <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#f8fafc' }}>
-                  {onChainBalance?.blockNumber ? `#${onChainBalance.blockNumber.toLocaleString()}` : 'Synced'}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Column: Cross-Pillar Quick Actions & Telemetry */}
-        <div
-          style={{
-            background: 'rgba(15, 23, 42, 0.6)',
-            border: '1px solid var(--glass-border)',
-            borderRadius: 0,
-            padding: '20px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '14px',
-          }}
-        >
-          <div>
-            <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 800 }}>
-              Autonomous System Navigation
-            </span>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#f8fafc', margin: '4px 0 0' }}>
-              Integrated Ecosystem Pillars
-            </h3>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1, justifyContent: 'center' }}>
-            <Link
-              to="/identity"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '14px',
-                borderRadius: 0,
-                background: 'rgba(30, 41, 59, 0.4)',
-                border: '1px solid rgba(59, 130, 246, 0.25)',
-                textDecoration: 'none',
-                color: '#f8fafc',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <UsersRound size={20} style={{ color: '#60a5fa' }} />
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>Agent Identity & A2A Mesh</div>
-                  <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>DIDs, ERC-8004 Passports, Mutual Envelopes</div>
-                </div>
-              </div>
-              <ArrowRight size={16} style={{ color: '#60a5fa' }} />
-            </Link>
-
-            <Link
-              to="/cortex"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '14px',
-                borderRadius: 0,
-                background: 'rgba(30, 41, 59, 0.4)',
-                border: '1px solid rgba(168, 85, 247, 0.25)',
-                textDecoration: 'none',
-                color: '#f8fafc',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <Brain size={20} style={{ color: '#c084fc' }} />
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>Super-Cortex Memory Browser</div>
-                  <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Scoped Memory Ledger, Merkle Anchors & Trajectories</div>
-                </div>
-              </div>
-              <ArrowRight size={16} style={{ color: '#c084fc' }} />
-            </Link>
-
-            <Link
-              to="/shield"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '14px',
-                borderRadius: 0,
-                background: 'rgba(30, 41, 59, 0.4)',
-                border: '1px solid rgba(239, 68, 68, 0.25)',
-                textDecoration: 'none',
-                color: '#f8fafc',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <ShieldCheck size={20} style={{ color: '#f87171' }} />
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>Shield Defense & Policy Studio</div>
-                  <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>eBPF Containment, Rego Policy Packs, History & Rollback</div>
-                </div>
-              </div>
-              <ArrowRight size={16} style={{ color: '#f87171' }} />
-            </Link>
-
-            <Link
-              to="/intelligence"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '14px',
-                borderRadius: 0,
-                background: 'rgba(30, 41, 59, 0.4)',
-                border: '1px solid rgba(34, 197, 94, 0.25)',
-                textDecoration: 'none',
-                color: '#f8fafc',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <Activity size={20} style={{ color: '#4ade80' }} />
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>AIS & Evidence Ledger</div>
-                  <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Reward Functions, Non-Gameable Proofs & Audits</div>
-                </div>
-              </div>
-              <ArrowRight size={16} style={{ color: '#4ade80' }} />
-            </Link>
-          </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }
