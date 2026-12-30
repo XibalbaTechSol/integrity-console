@@ -211,6 +211,9 @@ export const userapi = {
         const redirectTo = encodeURIComponent(`${window.location.origin}/auth`);
         return `${USERAPI_URL.replace(/\/+$/, '')}/auth/auth0/${provider}/authorize?redirect_to=${redirectTo}`;
     },
+    acceptSessionToken: (token: string) => {
+        setToken(token);
+    },
     loginWithAuth0: async (params: { id_token?: string; access_token?: string }) => {
         const token = await request<TokenResponse>('/auth/auth0/session', {
             method: 'POST',

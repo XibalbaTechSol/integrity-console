@@ -312,7 +312,9 @@ async def test_callback_creates_user_sets_session_and_redirects(
         follow_redirects=False,
     )
     assert resp.status_code == 303
-    assert resp.headers["location"] == "http://localhost:5173/auth?auth0=complete"
+    assert resp.headers["location"].startswith(
+        "http://localhost:5173/auth?auth0=complete#token="
+    )
     set_cookie = ",".join(resp.headers.get_list("set-cookie"))
     assert "userapi_session=" in set_cookie and "HttpOnly" in set_cookie
 
@@ -360,7 +362,9 @@ async def test_callback_unverified_id_token_falls_back_to_userinfo(
         follow_redirects=False,
     )
     assert resp.status_code == 303
-    assert resp.headers["location"] == "http://localhost:5173/auth?auth0=complete"
+    assert resp.headers["location"].startswith(
+        "http://localhost:5173/auth?auth0=complete#token="
+    )
     row = await db_pool.fetchrow(
         "SELECT auth0_sub FROM users WHERE email = $1", "userinfo@example.com"
     )

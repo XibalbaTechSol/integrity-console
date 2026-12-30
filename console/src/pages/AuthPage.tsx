@@ -18,7 +18,12 @@ export default function AuthPage() {
     if (params.get('auth0') === 'complete' || params.get('auth0_error')) {
       const failed = Boolean(params.get('auth0_error'));
       const errDetail = params.get('auth0_error');
+      // Cross-site cookie fallback: the backend returns the session token in
+      // the URL fragment; keep it in memory only and strip it from the
+      // address bar (replaceState below drops search + hash) before continuing.
+      const fragmentToken = new URLSearchParams(window.location.hash.slice(1)).get('token');
       window.history.replaceState(null, '', window.location.pathname);
+      if (fragmentToken) userapi.acceptSessionToken(fragmentToken);
       if (failed) {
         setError(`Auth0 sign-in did not complete${errDetail && errDetail !== '1' ? `: ${errDetail}` : '.'}`);
         return;
