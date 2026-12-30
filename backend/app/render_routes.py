@@ -1,8 +1,8 @@
 """Live Render proxy routes for the entire Integrity Protocol ecosystem.
 
 Unifies read access (and admin-gated BCC ops) for `integrity-console`:
-  - Integrity Oracle   (https://integrity-oracle.onrender.com)
-  - BCC Middleware     (https://bcc-middleware.onrender.com)
+  - Integrity Oracle   (https://integrity-oracle-7klo.onrender.com)
+  - BCC Middleware     (https://bcc-middleware-nb45.onrender.com)
   - Xibalba Shield     (https://xibalba-shield.onrender.com)
   - Super-Cortex       (https://cortex-managed-pilot.onrender.com)
 

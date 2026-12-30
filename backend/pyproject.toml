@@ -7,6 +7,7 @@ name = "integrity-userapi"
 version = "0.1.0"
 description = "User accounts, developer API keys, and per-user app state for the Integrity Protocol. Never touches a smart contract or chain RPC directly -- see integrity-oracle for that."
 requires-python = ">=3.12"
+license = { text = "MIT" }
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
@@ -15,7 +16,7 @@ dependencies = [
     "asyncpg>=0.29.0",
     "pyjwt>=2.9.0",
     "xibalba-auth0",
-    "cryptography>=42.0.0",
+    "cryptography>=50.0.0",
     "httpx>=0.27.0",
     "python-dotenv>=1.0.1",
     "xibalba-ontology[shacl]",
@@ -25,6 +26,7 @@ dependencies = [
 dev = [
     "pytest>=8.3.0",
     "pytest-asyncio>=0.24.0",
+    "ruff>=0.17.0,<0.18.0",
     "asgi-lifespan>=2.1.0",
 ]
 
@@ -38,7 +40,7 @@ testpaths = ["tests"]
 [tool.uv.sources]
 # The one shared Auth0 implementation for every Xibalba UI. Pinned by rev;
 # bump deliberately (see XibalbaTechSol/xibalba-auth0).
-xibalba-auth0 = { git = "https://github.com/XibalbaTechSol/xibalba-auth0", rev = "cb5fd23ef6ce6c11841a424ada276adb5e3b16e1" }
-# Shared ontology v0.7.0 (ERC-8004 passports as credentials). Pinned by rev
-# because v0.7.0 lives on the feat/subject-identity-v06 branch, not main/tag.
-xibalba-ontology = { git = "https://github.com/XibalbaTechSol/xibalba-ontology", rev = "06f5f565076f81287dd537f59698a436f269989a" }
+xibalba-auth0 = { git = "https://github.com/XibalbaTechSol/xibalba-auth0", rev = "v0.1.0" }
+# Shared ontology v0.8.0 (ERC-8004 passports as credentials). Pinned by rev
+# to the v0.8.0 tag; bump deliberately.
+xibalba-ontology = { git = "https://github.com/XibalbaTechSol/xibalba-ontology", rev = "v0.8.0" }

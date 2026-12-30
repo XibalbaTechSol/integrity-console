@@ -18,6 +18,35 @@ export default function DocsPage() {
         </p>
       </div>
       <div className="ic-panel">
+        <h3>Live Render Deployments</h3>
+        <ul className="ic-small ic-muted" style={{ lineHeight: 1.8 }}>
+          <li>
+            <a href="https://integrity-console-test-d8q0.onrender.com" target="_blank" rel="noreferrer" className="mono">
+              https://integrity-console-test-d8q0.onrender.com
+            </a>{' '}
+            — Integrity Console (static UI)
+          </li>
+          <li>
+            <a href="https://integrity-userapi-test-qdaz.onrender.com/health" target="_blank" rel="noreferrer" className="mono">
+              https://integrity-userapi-test-qdaz.onrender.com
+            </a>{' '}
+            — Integrity UserAPI (Auth0 SSO + Render proxies)
+          </li>
+          <li>
+            <a href="https://integrity-oracle-7klo.onrender.com/healthz" target="_blank" rel="noreferrer" className="mono">
+              https://integrity-oracle-7klo.onrender.com
+            </a>{' '}
+            — Integrity Oracle (live directory &amp; per-DID bundles)
+          </li>
+          <li>
+            <a href="https://bcc-middleware-nb45.onrender.com/health" target="_blank" rel="noreferrer" className="mono">
+              https://bcc-middleware-nb45.onrender.com
+            </a>{' '}
+            — Bounded Context Constraints (BCC) gate
+          </li>
+        </ul>
+      </div>
+      <div className="ic-panel">
         <h3>Render Service Proxies</h3>
         <ul className="ic-small ic-muted" style={{ lineHeight: 1.8 }}>
           <li><span className="mono">GET /api/system/snapshot</span> — 4-component Render matrix (Oracle, BCC, Shield, Cortex).</li>

@@ -110,8 +110,8 @@ export default function MainAppLayout() {
       setSnapshot({
         ontology_version: '0.7.0',
         generated_at: new Date().toISOString(),
-        oracle: { upstream_url: 'https://integrity-oracle.onrender.com', state: 'offline', ok: false, detail: `UserAPI proxy unreachable: ${msg}` },
-        bcc: { upstream_url: 'https://bcc-middleware.onrender.com', state: 'offline', ok: false, detail: `UserAPI proxy unreachable: ${msg}` },
+        oracle: { upstream_url: 'https://integrity-oracle-7klo.onrender.com', state: 'offline', ok: false, detail: `UserAPI proxy unreachable: ${msg}` },
+        bcc: { upstream_url: 'https://bcc-middleware-nb45.onrender.com', state: 'offline', ok: false, detail: `UserAPI proxy unreachable: ${msg}` },
         shield: { upstream_url: 'https://xibalba-shield.onrender.com', state: 'offline', ok: false, auth_state: 'unavailable', detail: `UserAPI proxy unreachable: ${msg}` },
         cortex: { upstream_url: 'https://cortex-managed-pilot.onrender.com', state: 'offline', ok: false, auth_state: 'unavailable', detail: `UserAPI proxy unreachable: ${msg}` },
       });

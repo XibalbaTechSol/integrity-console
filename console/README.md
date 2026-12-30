@@ -43,8 +43,8 @@ Integrity aligns autonomous machine behavior with cryptographic and thermodynami
 
 | Service | Environment | URL |
 |---|---|---|
-| **Integrity Console** | Production Pilot | [integrity-console-test.onrender.com](https://integrity-console-test.onrender.com) |
-| **Integrity User API** | Production Pilot | [integrity-userapi-test.onrender.com](https://integrity-userapi-test.onrender.com) |
+| **Integrity Console** | Production Pilot | [integrity-console-test-d8q0.onrender.com](https://integrity-console-test-d8q0.onrender.com) |
+| **Integrity User API** | Production Pilot | [integrity-userapi-test-qdaz.onrender.com](https://integrity-userapi-test-qdaz.onrender.com) |
 | **Super-Cortex** | Production Pilot | [cortex-managed-pilot.onrender.com](https://cortex-managed-pilot.onrender.com) |
 | **Xibalba Shield** | Production Pilot | [xibalba-shield.onrender.com](https://xibalba-shield.onrender.com) |
 
@@ -83,7 +83,7 @@ Local service wiring (Oracle `:8080`, BCC `:8000`, user API `:8090`, Shield
 Playwright E2E suites reside in `e2e/` (the configs boot Vite themselves on `:5189`):
 ```bash
 # Run complete test suite
-npm run test-e2e
+npm run test:e2e
 
 # Run focused validation suite with HTML report
 npm run test:e2e:validation

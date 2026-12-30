@@ -88,7 +88,7 @@ export function FleetEvidenceTable() {
                   </td>
                   <td style={{ padding: '0.55rem 0.75rem' }}>{agent.deploymentScope}</td>
                   <td style={{ padding: '0.55rem 0.75rem' }}>
-                    {agent.didClass === 'SubjectId' ? 'SubjectId' : agent.didClass === 'LegacyKeyId' ? 'LegacyKeyId' : 'not reported'}
+                    {agent.didClass === 'DidClassSubject' ? 'DidClassSubject' : agent.didClass === 'DidClassKey' ? 'DidClassKey' : 'not reported'}
                   </td>
                   <td style={{ padding: '0.55rem 0.75rem', fontFamily: 'monospace', fontSize: '0.72rem' }}>
                     {agent.erc8004Identities.length === 0 ? (

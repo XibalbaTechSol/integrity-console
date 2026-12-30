@@ -170,7 +170,7 @@ class Settings(BaseSettings):
     cortex_tenant_id: str = ""
 
     # --- Render-deployed ecosystem components (read over HTTPS only) ---
-    bcc_middleware_url: str = "https://bcc-middleware.onrender.com"
+    bcc_middleware_url: str = "https://bcc-middleware-nb45.onrender.com"
     bcc_admin_token: str = ""
     cortex_url: str = "https://cortex-managed-pilot.onrender.com"
     cortex_api_key: str = ""
@@ -246,7 +246,7 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5193",
         "http://localhost:14173",
         "http://127.0.0.1:14173",
-        "https://integrity-console-test.onrender.com",
+        "https://integrity-console-test-d8q0.onrender.com",
     ]
 
 

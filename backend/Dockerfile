@@ -29,4 +29,8 @@ ENV DATABASE_URL=postgres://integrity:integrity_dev_only@userapi-postgres:5432/i
 ENV PORT=8090
 EXPOSE 8090
 
+# Liveness probe of this service's public /health (see app/main.py parity note).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=4)" || exit 1
+
 CMD ["sh", "-c", "uv run uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]

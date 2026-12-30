@@ -60,4 +60,4 @@ consumer today.
   compose, or `TEST_DATABASE_URL`)
 - **Frontend Build, Lint & Unit Tests:** `cd console && npm ci --legacy-peer-deps && npm run build && npm run lint && npm test`
 - **Demo Engine Pytest:** `cd console/demo && uv run pytest`
-- **End-to-End Suite:** `cd console && npm run test-e2e`
+- **End-to-End Suite:** `cd console && npm run test:e2e`

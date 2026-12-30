@@ -376,6 +376,9 @@ export async function verifyContractBytecode(
   };
 }
 
+const LIVE_RENDER_ORACLE_URL = 'https://integrity-oracle-7klo.onrender.com';
+const LIVE_RENDER_BCC_URL = 'https://bcc-middleware-nb45.onrender.com';
+
 // Transient last-known-good BCC cache (max 60s) used strictly when a subsequent
 // 10s poll hits a timeout against a loaded local BCC daemon — always labeled `degraded`.
 let lastGoodBccHealth: { data: BccHealthData; ts: number } | null = null;
@@ -383,14 +386,16 @@ let lastGoodBccSpool: { data: BccSpoolStatus; ts: number } | null = null;
 const BCC_STALE_TTL_MS = 60_000;
 
 /**
- * Assemble a 100% real live SystemSnapshot from same-origin local proxies
- * (Shield :8435, BCC :8000, Super-Cortex :10055) + live Base Sepolia RPC
- * when the local UserAPI backend (:8090) is not running. Zero mocks.
+ * Assemble a 100% real live SystemSnapshot from the live Render Oracle +
+ * same-origin local proxies (Shield :8435, BCC :8000, Super-Cortex :10055) +
+ * live Base Sepolia RPC when the local UserAPI backend (:8090) is not running.
+ * Zero mocks.
  */
 export async function fetchLiveLocalSnapshot(tenantOverride?: string): Promise<SystemSnapshot> {
   const q = tenantOverride ? `?tenant_id=${encodeURIComponent(tenantOverride)}` : '';
   const [
     chainHead,
+    renderOracleAgents,
     bccHealth,
     bccSpool,
     shHealth,
@@ -408,6 +413,7 @@ export async function fetchLiveLocalSnapshot(tenantOverride?: string): Promise<S
     cxStatus,
   ] = await Promise.all([
     fetchLiveChainHead(),
+    timedJsonFetch<OracleDirectoryAgent[]>(`${LIVE_RENDER_ORACLE_URL}/v1/agents`, 10000),
     timedJsonFetch<BccHealthData>('/api/bcc/health', 10000),
     timedJsonFetch<BccSpoolStatus>('/api/bcc/spool/status', 10000),
     timedJsonFetch<Record<string, unknown>>('/api/shield/health', 4500),
@@ -462,21 +468,36 @@ export async function fetchLiveLocalSnapshot(tenantOverride?: string): Promise<S
   const activeTenant = tenantOverride || shAgents.data?.tenant_id || (shSummary.data?.tenant_id as string | undefined) || null;
   const shAuthed = shAgents.ok || shSummary.ok || shOutbox.ok;
 
+  const oracleAgentsList = renderOracleAgents.ok && Array.isArray(renderOracleAgents.data)
+    ? renderOracleAgents.data
+    : [];
+  const oracleState = renderOracleAgents.ok
+    ? 'online'
+    : (chainHead.blockNumber != null ? 'degraded' : 'offline');
+  const oracleDetail = renderOracleAgents.ok
+    ? null
+    : (renderOracleAgents.detail || 'Render Oracle unreachable; Base Sepolia RPC head may still be live.');
+
   return {
     ontology_version: '0.7.0',
     generated_at: new Date().toISOString(),
     cached: false,
     oracle: {
-      upstream_url: 'https://integrity-oracle.onrender.com',
-      primary_url: 'https://integrity-oracle.onrender.com',
-      primary_state: 'offline',
+      upstream_url: LIVE_RENDER_ORACLE_URL,
+      primary_url: LIVE_RENDER_ORACLE_URL,
+      primary_state: renderOracleAgents.ok ? 'online' : 'offline',
       source_target: 'render',
-      state: chainHead.blockNumber != null ? 'degraded' : 'offline',
-      ok: false,
-      latency_ms: chainHead.latencyMs,
-      detail: 'Render Oracle requires UserAPI proxy (port 8090 offline). Base Sepolia RPC head is live.',
-      directory: chainHead.blockNumber != null
-        ? { chain_id: 84532, block_number: chainHead.blockNumber, agents: [] }
+      state: oracleState,
+      ok: renderOracleAgents.ok,
+      http_status: renderOracleAgents.status,
+      latency_ms: renderOracleAgents.ok ? renderOracleAgents.latency_ms : chainHead.latencyMs,
+      detail: oracleDetail,
+      directory: (renderOracleAgents.ok || chainHead.blockNumber != null)
+        ? {
+            chain_id: 84532,
+            block_number: chainHead.blockNumber ?? undefined,
+            agents: oracleAgentsList,
+          }
         : null,
       leaderboard: [],
       audit_log: [],
@@ -484,7 +505,7 @@ export async function fetchLiveLocalSnapshot(tenantOverride?: string): Promise<S
     },
     bcc: {
       upstream_url: 'http://127.0.0.1:8000',
-      primary_url: 'https://bcc-middleware.onrender.com',
+      primary_url: LIVE_RENDER_BCC_URL,
       source_target: 'local_fallback',
       state: bccState,
       ok: bccHealth.ok || Boolean(bccHealthStale),
@@ -554,6 +575,13 @@ export const systemSnapshotApi = {
       return await apiGet<OracleDirectorySnapshot>(`/v1/agents/snapshot${refresh ? '?refresh=1' : ''}`);
     } catch (err) {
       if (isLoopbackUserApi()) {
+        const r = await timedJsonFetch<OracleDirectoryAgent[]>(`${LIVE_RENDER_ORACLE_URL}/v1/agents`, 10000);
+        if (r.ok && Array.isArray(r.data)) {
+          return {
+            agents: r.data,
+            schema_version: 'render.v1.agents',
+          };
+        }
         return { agents: [], schema_version: 'unavailable' };
       }
       throw err;
@@ -564,14 +592,27 @@ export const systemSnapshotApi = {
       return await apiGet<OracleAgentBundle>(`/v1/agent/${encodeURIComponent(did)}/bundle${refresh ? '?refresh=1' : ''}`);
     } catch (err) {
       if (isLoopbackUserApi()) {
+        const encoded = encodeURIComponent(did);
+        const r = await timedJsonFetch<Record<string, unknown>>(`${LIVE_RENDER_ORACLE_URL}/v1/agent/${encoded}`, 10000);
+        if (r.ok && r.data) {
+          return {
+            ontology_version: '0.7.0',
+            generated_at: new Date().toISOString(),
+            did,
+            encoded_did: encoded,
+            state: 'online',
+            ok: true,
+            agent: r.data,
+          };
+        }
         return {
           ontology_version: '0.7.0',
           generated_at: new Date().toISOString(),
           did,
-          encoded_did: encodeURIComponent(did),
+          encoded_did: encoded,
           state: 'offline',
           ok: false,
-          detail: 'UserAPI :8090 offline; Render Oracle (integrity-oracle.onrender.com) is currently HTTP 429 rate-limited.',
+          detail: r.detail || `Render Oracle (${LIVE_RENDER_ORACLE_URL}) unreachable.`,
         };
       }
       throw err;
@@ -582,11 +623,21 @@ export const systemSnapshotApi = {
       return await apiGet<Record<string, unknown>>(`/v1/subject/${encodeURIComponent(subject)}`);
     } catch (err) {
       if (isLoopbackUserApi()) {
+        const encoded = encodeURIComponent(subject);
+        const r = await timedJsonFetch<Record<string, unknown>>(`${LIVE_RENDER_ORACLE_URL}/v1/subject/${encoded}`, 10000);
+        if (r.ok && r.data) {
+          return {
+            ok: true,
+            state: 'online',
+            subject,
+            ...r.data,
+          };
+        }
         return {
           ok: false,
           state: 'offline',
           subject,
-          detail: 'UserAPI :8090 offline; Render Oracle (integrity-oracle.onrender.com) is currently HTTP 429 rate-limited.',
+          detail: r.detail || `Render Oracle (${LIVE_RENDER_ORACLE_URL}) unreachable.`,
         };
       }
       throw err;

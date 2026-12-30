@@ -140,7 +140,7 @@ integrity-console/
   device roster and evidence table -- no page keeps its own agent constants.
   See `console/docs/FLEET-PROJECTION.md`.
 - **Tests:** Vitest unit tests (`npm test`), Playwright e2e
-  (`npm run test-e2e`, validation config via `npm run test:e2e:validation`).
+  (`npm run test:e2e`, validation config via `npm run test:e2e:validation`).
 
 ## 5. Backend (`backend/`)
 

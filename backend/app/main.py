@@ -14,11 +14,10 @@ from __future__ import annotations
 import asyncio
 import os
 import secrets
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import asyncpg
-import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -134,6 +133,8 @@ async def _shutdown() -> None:
         await pool.close()
 
 
+# Public liveness/readiness for this service is /health. /healthz is owned by
+# oracle_routes (auth-gated Oracle-compat mimic, standards round-5 parity note).
 @app.get("/health")
 async def health() -> dict:
     return {"status": "online", "service": "integrity-userapi"}
@@ -199,7 +200,7 @@ def _validated_console_redirect(
 ) -> str:
     """Post-login landing must be on a credentialed-CORS console origin
     (same open-redirect guard as the Supabase authorize route)."""
-    target = redirect_to or "https://integrity-console-test.onrender.com/auth"
+    target = redirect_to or "https://integrity-console-test-d8q0.onrender.com/auth"
     parts = urlsplit(target)
     origin = f"{parts.scheme}://{parts.netloc}"
     if origin not in settings.cors_origins or parts.username:
@@ -639,7 +640,7 @@ async def revoke_api_key(
 
 @app.post("/agent-registration/validate")
 async def validate_agent_registration_payload(body: dict) -> dict:
-    """Check a registration payload against the shared v0.7 agent shape.
+    """Check a registration payload against the shared v0.8 agent shape.
 
     The console calls this before it submits anything to the Oracle, so a
     payload that would disagree across Shield, Cortex and Console is refused
@@ -655,7 +656,7 @@ async def validate_agent_registration_payload(body: dict) -> dict:
 
 @app.post("/erc8004-binding/validate")
 async def validate_erc8004_binding_payload(body: dict) -> dict:
-    """Validate an ERC-8004 passport credential against the v0.7 shape."""
+    """Validate an ERC-8004 passport credential against the v0.8 shape."""
     try:
         return validate_erc8004_binding(body)
     except OntologyGuardUnavailable as exc:
@@ -819,7 +820,7 @@ async def activate_policy_pack(
     user_id: str = Depends(get_current_user_id),
     pool: asyncpg.Pool = Depends(get_pool),
 ) -> PolicyPackResponse:
-    pack = await _owned_policy_pack(pool, user_id, pack_id)
+    await _owned_policy_pack(pool, user_id, pack_id)
     revision = await pool.fetchrow(
         "SELECT * FROM policy_revisions WHERE pack_id = $1 ORDER BY version DESC LIMIT 1", pack_id
     )

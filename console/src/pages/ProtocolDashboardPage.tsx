@@ -142,7 +142,7 @@ export default function ProtocolDashboardPage() {
       <div className="ic-grid-4">
         <ServiceHealthCard
           title="Integrity Oracle"
-          url={oracle?.upstream_url || 'https://integrity-oracle.onrender.com'}
+          url={oracle?.upstream_url || 'https://integrity-oracle-7klo.onrender.com'}
           state={oracle?.state || 'unknown'}
           latencyMs={oracle?.latency_ms}
           detail={oracle?.detail}
@@ -154,7 +154,7 @@ export default function ProtocolDashboardPage() {
         />
         <ServiceHealthCard
           title="BCC Middleware"
-          url={bcc?.upstream_url || 'https://bcc-middleware.onrender.com'}
+          url={bcc?.upstream_url || 'https://bcc-middleware-nb45.onrender.com'}
           state={bcc?.state || 'unknown'}
           latencyMs={bcc?.latency_ms}
           detail={bcc?.primary_state && bcc.source_target === 'local_fallback' ? `Render ${bcc.primary_state}; serving live local BCC.` : bcc?.detail}

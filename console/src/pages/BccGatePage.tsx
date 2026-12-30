@@ -70,7 +70,7 @@ export function BccGatePage() {
         <div>
           <h2>BCC Gate &amp; Policy Packs</h2>
           <p>
-            <strong>Bounded Context Constraints</strong> pre-execution deterministic gate deployed on Render (<span className="mono">{bcc?.upstream_url || 'https://bcc-middleware.onrender.com'}</span>).
+            <strong>Bounded Context Constraints</strong> pre-execution deterministic gate deployed on Render (<span className="mono">{bcc?.upstream_url || 'https://bcc-middleware-nb45.onrender.com'}</span>).
           </p>
         </div>
         <div className="ic-row">

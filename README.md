@@ -2,7 +2,85 @@
 
 > The glass cockpit, verifiable operator interface, and administrative control surface for the Integrity Protocol and Xibalba Solutions AI agent fleet.
 
-[![CI](https://github.com/XibalbaTechSol/integrity-console/actions/workflows/ci.yml/badge.svg)](https://github.com/XibalbaTechSol/integrity-console/actions/workflows/ci.yml)
+[![CI](https://github.com/XibalbaTechSol/integrity-console/actions/workflows/ci.yml/badge.svg)](https://github.com/XibalbaTechSol/integrity-console/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+Developers: start with [Quick Start](#quick-start) below (or `make setup && make check` for the standardized workflow), then [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
+
+---
+
+## Abstract
+
+Integrity Console is the operator interface for the Integrity Protocol
+ecosystem: a React operator UI and a FastAPI user API that render agent
+identity and ERC-8004 passports, AIS/reputation, Cortex memory, Shield
+fleet and evidence, and provenance — locally against each service, or hosted
+through read bridges served from the shared state layer. It holds no protocol
+authority: scoring, anchoring, and verification remain with `integrity-core`;
+the console presents evidence and verifies it cryptographically.
+
+## Features
+
+### Implemented (complete)
+
+- Decoupled layout: `console/` operator UI (five canonical surfaces:
+  dashboard, identity, cortex, shield, intelligence) + `backend/` user API
+  (accounts, sessions, developer API keys, policy packs, custodial app-wallet
+  ledger), plus the `console/demo/` synthetic-agent demo engine.
+- Accounts and sessions in code: email/password (argon2 + HS256 JWT sessions,
+  `jti` revocation, login rate-limiting), direct Google sign-in, Google/GitHub
+  via the Supabase Auth broker, and developer API keys. (There is no Auth0 in
+  this stack today.)
+- Identity hub: ERC-8004 passport and Agent0 discovery views; telemetry and
+  health by polling.
+- Hosted read bridges: Oracle-compatible (`/v1/*`), Shield (`/api/shield/*`),
+  and Cortex (`/cortex-api/api/*`) surfaces from the shared state layer — the
+  hosted console needs no localhost daemons.
+- Full local stack via Docker Compose, with explicit unavailable states when
+  backends are stopped (never fabricated data).
+
+### In progress
+
+- **Milestone 2 — Auth & Session Unification (active):** account/session core
+  above is in code; unification, roles, bridge authentication, and custody
+  views remain (see Planned).
+- **Milestone 3 — Agent Registry, Telemetry & Provenance (active):** identity
+  views are in code; streaming telemetry and provenance visualization remain.
+
+### Planned
+
+- [ ] Single sign-on unification across Console, Shield, and Super-Cortex
+  (one issuer decision still open; see `IMPLEMENTATION_PLAN.md`).
+- [ ] Role-based access control enforcement (Auditor vs Operator vs Admin) —
+  no roles exist in the backend today.
+- [ ] Authenticate the hosted read bridges (`backend/app/oracle_routes.py`),
+  which currently serve without user-API auth.
+- [ ] Safe-account and agent-custody key management views.
+- [ ] Live telemetry streaming (SSE/WebSocket) from BCC Middleware and
+  Oracle, replacing polling.
+- [ ] Interactive 3D/2D agent provenance visualization.
+- [ ] Complete Merkle inclusion-path and ZK public-input detail views where
+  backend verifier inputs exist.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `console/` | React operator UI (Vite, TypeScript, Tailwind); `console/demo/` is the demo persona engine |
+| `backend/` | FastAPI user API (accounts, sessions, API keys, read bridges) |
+| `deploy/` | Deployment configuration |
+| `docs/` | Ecosystem authority pointer, infra records, dated archive |
+
+## Configuration
+
+Backend settings are environment-driven (`backend/app/config.py`, with `.env`
+support for local development); `DATABASE_URL` must point at PostgreSQL
+(migrations apply automatically on startup). Set `JWT_SECRET` explicitly —
+without it the backend generates a temporary secret and warns. Frontend
+wiring lives in `console/vite.config.ts` (local same-origin proxies that
+attach bearer tokens server-side) and `console/src/config.ts`; setting
+`VITE_USERAPI_URL` to a non-localhost origin collapses the Oracle/BCC/Shield/
+Cortex base URLs onto the hosted user API. See Quick Start for the full
+local and Docker stacks.
 
 ---
 
@@ -106,7 +184,7 @@ the Oracle (`:8080`) and BCC (`:8000`); see the header of `docker-compose.yml`.
   ```
 - **End-to-End Suite** (Playwright; boots Vite on `:5189`):
   ```bash
-  cd console && npm run test-e2e
+  cd console && npm run test:e2e
   ```
 
 CI (`.github/workflows/ci.yml`) runs the backend and demo pytest suites plus
@@ -120,3 +198,8 @@ the frontend build, lint, and unit tests. Playwright is not part of CI.
 - [Ecosystem documentation authority](docs/ecosystem/README.md) — cross-product
   boundaries live in `integrity-core/docs/ecosystem/`
 - [Frontend README](console/README.md)
+- [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+
+## License
+
+MIT — see [LICENSE](LICENSE).

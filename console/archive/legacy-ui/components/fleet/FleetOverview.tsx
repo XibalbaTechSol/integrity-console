@@ -113,11 +113,11 @@ function FleetCard({
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <span style={{ color: '#64748b' }}>DID class:</span>
-          <span style={{ color: agent.didClass === 'SubjectId' ? '#34d399' : agent.didClass === 'LegacyKeyId' ? '#fbbf24' : '#cbd5e1' }}>
-            {agent.didClass === 'SubjectId'
-              ? 'SubjectId (durable)'
-              : agent.didClass === 'LegacyKeyId'
-                ? 'LegacyKeyId (non-rotatable)'
+          <span style={{ color: agent.didClass === 'DidClassSubject' ? '#34d399' : agent.didClass === 'DidClassKey' ? '#fbbf24' : '#cbd5e1' }}>
+            {agent.didClass === 'DidClassSubject'
+              ? 'DidClassSubject (durable)'
+              : agent.didClass === 'DidClassKey'
+                ? 'DidClassKey (non-rotatable)'
                 : 'not reported'}
           </span>
         </div>
@@ -221,7 +221,7 @@ export function FleetOverview({
 }) {
   const { real, synthetic, tenantId, ontologyVersion, loading, error } = useFleet();
   const verifiedPassports = real.filter(a => a.erc8004Identities.some(c => c.binding_state === 'BindingVerified')).length;
-  const subjectCount = real.filter(a => a.didClass === 'SubjectId').length;
+  const subjectCount = real.filter(a => a.didClass === 'DidClassSubject').length;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -230,7 +230,7 @@ export function FleetOverview({
           <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
             <Sparkles size={18} color="#00e5ff" /> Account Fleet
             <span style={{ fontSize: '0.68rem', fontFamily: 'monospace', padding: '0.15rem 0.45rem', color: '#38bdf8', border: '1px solid rgba(56,189,248,0.35)', background: 'rgba(56,189,248,0.08)' }}>
-              ONTOLOGY v{ontologyVersion || '0.7.0'}
+              ONTOLOGY v{ontologyVersion || '0.8.0'}
             </span>
             {tenantId && (
               <span style={{ fontSize: '0.68rem', fontFamily: 'monospace', padding: '0.15rem 0.45rem', color: '#34d399', border: '1px solid rgba(52,211,153,0.35)', background: 'rgba(52,211,153,0.08)' }}>
@@ -244,7 +244,7 @@ export function FleetOverview({
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <span style={{ fontSize: '0.75rem', color: '#34d399', background: 'rgba(52, 211, 153, 0.1)', padding: '0.25rem 0.6rem' }}>
-            {loading ? '…' : `${subjectCount} SubjectId`}
+            {loading ? '…' : `${subjectCount} DidClassSubject`}
           </span>
           <span style={{ fontSize: '0.75rem', color: '#a78bfa', background: 'rgba(167, 139, 250, 0.1)', padding: '0.25rem 0.6rem' }}>
             {loading ? '…' : `${verifiedPassports}/${real.length} ERC-8004 Verified`}

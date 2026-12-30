@@ -63,7 +63,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
 }) => {
   const [agents, setAgents] = useState<DeviceAgentStatus[]>([]);
   const [tenantId, setTenantId] = useState<string | null>(null);
-  const [ontologyVersion, setOntologyVersion] = useState<string>('0.7.0');
+  const [ontologyVersion, setOntologyVersion] = useState<string>('0.8.0');
   const [loadError, setLoadError] = useState<string>('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [filterHarness, setFilterHarness] = useState<string>('all');
@@ -95,7 +95,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
         if (!cancelled) {
           setAgents(proj.agents);
           setTenantId(proj.tenantId);
-          setOntologyVersion(proj.ontologyVersion || '0.7.0');
+          setOntologyVersion(proj.ontologyVersion || '0.8.0');
           setLoadError('');
         }
       })
@@ -121,7 +121,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
       .then(proj => {
         setAgents(proj.agents);
         setTenantId(proj.tenantId);
-        setOntologyVersion(proj.ontologyVersion || '0.7.0');
+        setOntologyVersion(proj.ontologyVersion || '0.8.0');
         setLoadError('');
       })
       .catch(err => setLoadError(String(err?.message || err)))
@@ -322,7 +322,7 @@ export const DeviceAgentsRoster: React.FC<DeviceAgentsRosterProps> = ({
                   </span>
                   {agent.didClass && (
                     <span className="text-[10px] font-mono text-[#64748B] mt-0.5">
-                      {agent.didClass === 'SubjectId' ? 'SUBJECT DID' : 'LEGACY KEY DID'}
+                      {agent.didClass === 'DidClassSubject' ? 'SUBJECT DID' : 'LEGACY KEY DID'}
                     </span>
                   )}
                   {agent.erc8004Identities.map(cred => {
