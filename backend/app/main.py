@@ -506,12 +506,16 @@ async def auth0_callback(
         response.headers.append("Set-Cookie", clear_flow)
         return response
     token = create_access_token(user_id=user_id, settings=settings)
+    # Same HttpOnly session cookie as password login; the console confirms
+    # it via GET /me before entering the dashboard. The fragment token is a
+    # fallback for cross-site cookie rejection (e.g. *.onrender.com hosts are
+    # separate sites under the PSL, so browsers may withhold the cookie on
+    # the cross-origin /me fetch): the SPA keeps it in memory only and sends
+    # it as a Bearer header. Fragments are never sent to the server.
     response = RedirectResponse(
-        f"{target_redirect}{separator}auth0=complete",
+        f"{target_redirect}{separator}auth0=complete#token={urllib.parse.quote(token, safe='')}",
         status_code=status.HTTP_303_SEE_OTHER,
     )
-    # Same HttpOnly session cookie as password login; the console confirms
-    # it via GET /me before entering the dashboard. No token in the URL.
     response.headers.append(
         "Set-Cookie",
         session_cookie_header(token, max_age=settings.jwt_expiry_minutes * 60),
