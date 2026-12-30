@@ -9,7 +9,8 @@ checkout under `~/Projects/integrity-console`.
 When validating anything associated with the Integrity Protocol, validate the
 deployed/cloud version first. A localhost result does not prove deployed
 behavior. For the console, the current deployed targets are the hosted console
-and User API at <https://integrity-console-test.onrender.com>; discover current
+at <https://integrity-console-test-d8q0.onrender.com> and User API at
+<https://integrity-userapi-test-qdaz.onrender.com>; discover current
 URLs from service/deployment configuration rather than assuming a host.
 
 Builds, lint, and package tests may run locally. Use localhost for live UI or

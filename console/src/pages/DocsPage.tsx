@@ -139,8 +139,8 @@ const DocsPage: React.FC = () => {
                 <td style={{ padding: '0.75rem', fontWeight: 600 }}>Integrity Console</td>
                 <td style={{ padding: '0.75rem', color: 'var(--text-secondary)' }}>Production Pilot (Vite / React 18)</td>
                 <td style={{ padding: '0.75rem' }}>
-                  <a href="https://integrity-console-test.onrender.com" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                    integrity-console-test.onrender.com <ExternalLink size={13} />
+                  <a href="https://integrity-console-test-d8q0.onrender.com" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                    integrity-console-test-d8q0.onrender.com <ExternalLink size={13} />
                   </a>
                 </td>
               </tr>
@@ -148,8 +148,8 @@ const DocsPage: React.FC = () => {
                 <td style={{ padding: '0.75rem', fontWeight: 600 }}>Integrity User API</td>
                 <td style={{ padding: '0.75rem', color: 'var(--text-secondary)' }}>Production Pilot (FastAPI / PostgreSQL)</td>
                 <td style={{ padding: '0.75rem' }}>
-                  <a href="https://integrity-userapi-test.onrender.com/health" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                    integrity-userapi-test.onrender.com <ExternalLink size={13} />
+                  <a href="https://integrity-userapi-test-qdaz.onrender.com/health" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                    integrity-userapi-test-qdaz.onrender.com <ExternalLink size={13} />
                   </a>
                 </td>
               </tr>
