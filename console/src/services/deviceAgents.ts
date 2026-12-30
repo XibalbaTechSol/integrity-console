@@ -172,6 +172,7 @@ export function toDeviceAgentStatus(a: ShieldFleetAgent): DeviceAgentStatus {
 export interface FleetProjectionMeta {
   tenantId: string | null;
   ontologyVersion: string | null;
+  sources?: Record<string, unknown> | null;
   agents: DeviceAgentStatus[];
 }
 
@@ -182,6 +183,7 @@ export async function fetchFleetProjection(tenantOverride?: string): Promise<Fle
   return {
     tenantId: (res as { tenant_id?: string }).tenant_id || null,
     ontologyVersion: (res as { ontology_version?: string }).ontology_version || null,
+    sources: (res as { sources?: Record<string, unknown> }).sources || null,
     agents: list.map(toDeviceAgentStatus),
   };
 }

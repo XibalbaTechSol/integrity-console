@@ -22,6 +22,8 @@ import { BccGatePage } from './pages/BccGatePage';
 import { ProvenanceEvidencePage } from './pages/ProvenanceEvidencePage';
 import { ShieldDefensePage } from './pages/ShieldDefensePage';
 import { CortexMemoryPage } from './pages/CortexMemoryPage';
+import { WalletsPage } from './pages/WalletsPage';
+import { ContractsPage } from './pages/ContractsPage';
 import SettingsPage from './pages/SettingsPage';
 
 const WikiPage = lazy(() => import('./pages/WikiPage'));
@@ -47,6 +49,8 @@ function App() {
                 <Route path="/intelligence" element={<AisPage />} />
                 <Route path="/gate" element={<BccGatePage />} />
                 <Route path="/evidence" element={<ProvenanceEvidencePage />} />
+                <Route path="/wallets" element={<WalletsPage />} />
+                <Route path="/contracts" element={<ContractsPage />} />
                 <Route path="/shield" element={<ShieldDefensePage />} />
                 <Route path="/cortex" element={<CortexMemoryPage />} />
 
@@ -70,10 +74,9 @@ function App() {
                 <Route path="/passport" element={<Navigate to="/identity" replace />} />
                 <Route path="/erc8004" element={<Navigate to="/identity" replace />} />
                 <Route path="/fleet" element={<Navigate to="/identity" replace />} />
-                <Route path="/treasury" element={<Navigate to="/identity" replace />} />
-                <Route path="/wallets" element={<Navigate to="/identity" replace />} />
+                <Route path="/treasury" element={<Navigate to="/wallets" replace />} />
                 <Route path="/transactions" element={<Navigate to="/evidence" replace />} />
-                <Route path="/financials" element={<Navigate to="/identity" replace />} />
+                <Route path="/financials" element={<Navigate to="/wallets" replace />} />
                 <Route path="/quant" element={<Navigate to="/identity" replace />} />
                 <Route path="/prediction-markets" element={<Navigate to="/identity" replace />} />
 
@@ -87,7 +90,6 @@ function App() {
 
                 <Route path="/records" element={<Navigate to="/evidence" replace />} />
                 <Route path="/proofs" element={<Navigate to="/evidence" replace />} />
-                <Route path="/contracts" element={<Navigate to="/evidence" replace />} />
                 <Route path="/activity" element={<Navigate to="/evidence" replace />} />
                 <Route path="/correlation" element={<Navigate to="/evidence" replace />} />
 

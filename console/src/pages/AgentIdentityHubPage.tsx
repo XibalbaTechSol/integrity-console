@@ -142,6 +142,34 @@ export function AgentIdentityHubPage() {
         </div>
       </div>
 
+      {fleet.sources ? (() => {
+        const snapMeta = fleet.sources.ontology_snapshot as { available?: boolean; membership_count?: number; path?: string } | undefined;
+        const membershipCount = Number(snapMeta?.membership_count || 0);
+        const activeTenant = fleet.tenantId || fleet.selectedTenant || 'tenant-a';
+        const showSwitch = activeTenant === 'tenant-a' && membershipCount > realAgents.length;
+        return (
+          <div className="ic-panel" style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+            <div className="ic-tiny mono ic-muted" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px' }}>
+              <span><strong style={{ color: 'var(--text)' }}>API:</strong> GET /api/shield/agents?tenant_id={activeTenant}</span>
+              <span><strong style={{ color: 'var(--text)' }}>Store:</strong> {String(fleet.sources.enrollment || '—')}</span>
+              {snapMeta?.path ? (
+                <span><strong style={{ color: 'var(--text)' }}>Ontology:</strong> {snapMeta.path.split('/').pop()} ({membershipCount} memberships)</span>
+              ) : null}
+              <span><strong style={{ color: 'var(--text)' }}>Oracle:</strong> {String(fleet.sources.oracle_lookup || '—')}</span>
+            </div>
+            {showSwitch ? (
+              <button
+                type="button"
+                className="ic-btn ic-btn-primary ic-btn-sm"
+                onClick={() => fleet.setSelectedTenant('jacob-v-universe-org')}
+              >
+                fleet.ttl has {membershipCount} memberships — Switch to jacob-v-universe-org →
+              </button>
+            ) : null}
+          </div>
+        );
+      })() : null}
+
       <div className="ic-grid-4">
         <KpiCard label="Real Fleet Subjects" value={realAgents.length} sub="synthetic excluded" tone="accent" />
         <KpiCard label="SubjectId (durable)" value={counts.subjectIds} sub={`${counts.legacyIds} LegacyKeyId (non-rotatable)`} tone="ok" />

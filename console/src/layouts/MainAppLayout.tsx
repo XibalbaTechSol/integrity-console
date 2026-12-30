@@ -5,8 +5,11 @@ import {
   BookOpen,
   Brain,
   FileCheck2,
+  FileCode2,
   LayoutDashboard,
   Lock,
+  LogIn,
+  LogOut,
   Menu,
   Pause,
   Play,
@@ -22,7 +25,7 @@ import { useFleet } from '../context/FleetContext';
 import { useDashboard } from '../context/DashboardContext';
 import { CommandPalette, type PaletteRoute } from '../components/CommandPalette';
 import { Pill, SubjectInspectorDrawer, UpstreamPill, type UnifiedAgent } from '../components/v07/OntologyPrimitives';
-import { isLoopbackUserApi, systemSnapshotApi, type SystemSnapshot } from '../services/systemSnapshot';
+import { isLoopbackUserApi, systemSnapshotApi, type SystemSnapshot, type TelemetrySample } from '../services/systemSnapshot';
 import { shortId } from '../ontology/v07';
 
 const NAV_GROUPS = [
@@ -31,9 +34,11 @@ const NAV_GROUPS = [
     items: [
       { to: '/dashboard', label: 'Overview', icon: LayoutDashboard },
       { to: '/identity', label: 'Subjects & Identity', icon: Users },
+      { to: '/wallets', label: 'Wallets & Treasury', icon: Wallet },
       { to: '/intelligence', label: 'AIS & Control Zones', icon: Activity },
       { to: '/gate', label: 'BCC Gate & Policies', icon: Lock },
       { to: '/evidence', label: 'Provenance & Chain', icon: FileCheck2 },
+      { to: '/contracts', label: 'Deployed Contracts', icon: FileCode2 },
     ],
   },
   {
@@ -65,6 +70,7 @@ export default function MainAppLayout() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [inspectAgent, setInspectAgent] = useState<UnifiedAgent | null>(null);
   const [snapshot, setSnapshot] = useState<SystemSnapshot | null>(null);
+  const [telemetryHistory, setTelemetryHistory] = useState<TelemetrySample[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(() => isLoopbackUserApi());
   const [lastUpdated, setLastUpdated] = useState<string>('');
@@ -74,7 +80,31 @@ export default function MainAppLayout() {
     try {
       const data = await systemSnapshotApi.getSystemSnapshot(force, fleet.selectedTenant || undefined);
       setSnapshot(data);
-      setLastUpdated(new Date().toLocaleTimeString([], { hour12: false }));
+      const ts = new Date().toLocaleTimeString([], { hour12: false });
+      setLastUpdated(ts);
+      const shSummary = data.shield?.summary as {
+        decisions_by_action?: Record<string, number>;
+        event_class_counts?: Record<string, number>;
+      } | null | undefined;
+      const decisions = shSummary?.decisions_by_action
+        ? Object.values(shSummary.decisions_by_action).reduce((a, b) => a + Number(b || 0), 0)
+        : null;
+      const processEvents = shSummary?.event_class_counts?.process_activity != null
+        ? Number(shSummary.event_class_counts.process_activity)
+        : null;
+      const outbox = (data.shield?.cortex_outbox as { outbox?: Record<string, number> } | null | undefined)?.outbox;
+      const sample: TelemetrySample = {
+        ts,
+        decisions,
+        processEvents,
+        bccDropped: data.bcc?.spool?.dropped_total != null ? Number(data.bcc.spool.dropped_total) : null,
+        bccPending: data.bcc?.spool?.pending != null ? Number(data.bcc.spool.pending) : null,
+        outboxDelivered: outbox?.delivered_total != null ? Number(outbox.delivered_total) : null,
+        shieldLatencyMs: typeof data.shield?.latency_ms === 'number' ? data.shield.latency_ms : null,
+        bccLatencyMs: typeof data.bcc?.latency_ms === 'number' ? data.bcc.latency_ms : null,
+        blockNumber: data.oracle?.directory?.block_number != null ? Number(data.oracle.directory.block_number) : null,
+      };
+      setTelemetryHistory(prev => [...prev.slice(-23), sample]);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'UserAPI proxy unreachable';
       setSnapshot({
@@ -100,7 +130,7 @@ export default function MainAppLayout() {
       if (document.visibilityState === 'visible') {
         loadSnapshot(false);
       }
-    }, 15000);
+    }, 10000);
     return () => clearInterval(timer);
   }, [autoRefresh, loadSnapshot]);
 
@@ -199,6 +229,25 @@ export default function MainAppLayout() {
           {lastUpdated ? (
             <div className="mono ic-tiny ic-faint">synced {lastUpdated}</div>
           ) : null}
+          {dashboard.user ? (
+            <div className="ic-row" style={{ justifyContent: 'space-between', marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
+              <span className="ic-tiny ic-muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 130 }} title={dashboard.user.email || dashboard.user.name}>
+                {dashboard.user.email || dashboard.user.name || 'Signed in'}
+              </span>
+              <button
+                type="button"
+                className="ic-btn ic-btn-sm"
+                onClick={async () => { await dashboard.signOut(); navigate('/auth'); }}
+                title="Sign out of Auth0 session"
+              >
+                <LogOut size={11} />
+              </button>
+            </div>
+          ) : (
+            <NavLink to="/auth" className="ic-btn ic-btn-sm" style={{ marginTop: 6, justifyContent: 'center' }}>
+              <LogIn size={12} /> Sign In (Auth0)
+            </NavLink>
+          )}
         </div>
       </aside>
 
@@ -267,7 +316,7 @@ export default function MainAppLayout() {
         </header>
 
         <main className="ic-scroll">
-          <Outlet context={{ snapshot, refreshSnapshot: loadSnapshot, inspectAgent: setInspectAgent }} />
+          <Outlet context={{ snapshot, telemetryHistory, refreshSnapshot: loadSnapshot, inspectAgent: setInspectAgent }} />
         </main>
       </div>
 

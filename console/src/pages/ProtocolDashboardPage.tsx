@@ -12,7 +12,7 @@ import {
   ServiceHealthCard,
   type UnifiedAgent,
 } from '../components/v07/OntologyPrimitives';
-import type { SystemSnapshot } from '../services/systemSnapshot';
+import type { SystemSnapshot, TelemetrySample } from '../services/systemSnapshot';
 import {
   classifyDid,
   formatTimeAgo,
@@ -22,14 +22,60 @@ import {
 
 interface OutletCtx {
   snapshot: SystemSnapshot | null;
+  telemetryHistory?: TelemetrySample[];
   refreshSnapshot: (force?: boolean) => Promise<void>;
   inspectAgent: (a: UnifiedAgent) => void;
+}
+
+function LiveSparkline({
+  values,
+  color = 'var(--accent)',
+  label,
+}: {
+  values: Array<number | null>;
+  color?: string;
+  label: string;
+}) {
+  const nums = values.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  if (nums.length < 2) {
+    return (
+      <div className="ic-panel-inset ic-tiny ic-faint" style={{ height: 54, display: 'grid', placeItems: 'center' }}>
+        Collecting live samples ({nums.length}/2)…
+      </div>
+    );
+  }
+  const min = Math.min(...nums);
+  const max = Math.max(...nums);
+  const span = max - min || 1;
+  const w = 260;
+  const h = 44;
+  const pts = nums
+    .map((v, i) => {
+      const x = (i / (nums.length - 1)) * w;
+      const y = h - ((v - min) / span) * (h - 6) - 3;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+  const delta = nums[nums.length - 1] - nums[0];
+  return (
+    <div style={{ background: 'var(--bg-inset)', border: '1px solid var(--border)', borderRadius: 4, padding: '6px 8px' }}>
+      <div className="ic-row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
+        <span className="ic-tiny ic-faint">{label}</span>
+        <span className="mono ic-tiny" style={{ color: delta > 0 ? 'var(--ok)' : 'var(--text-dim)' }}>
+          {delta >= 0 ? `+${delta.toLocaleString()}` : delta.toLocaleString()} Δ
+        </span>
+      </div>
+      <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} role="img" aria-label={label} style={{ display: 'block' }}>
+        <polyline fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" points={pts} />
+      </svg>
+    </div>
+  );
 }
 
 export default function ProtocolDashboardPage() {
   const navigate = useNavigate();
   const fleet = useFleet();
-  const { snapshot, refreshSnapshot, inspectAgent } = useOutletContext<OutletCtx>();
+  const { snapshot, telemetryHistory = [], refreshSnapshot, inspectAgent } = useOutletContext<OutletCtx>();
   const [rosterView, setRosterView] = useState<'cards' | 'table'>('cards');
 
   const realAgents = fleet.real;
@@ -144,6 +190,18 @@ export default function ProtocolDashboardPage() {
         />
       </div>
 
+      {/* Live API Endpoint Provenance Strip */}
+      <div className="ic-panel" style={{ padding: '9px 14px', fontSize: 11 }} >
+        <div className="ic-row mono ic-muted" style={{ justifyContent: 'space-between', gap: '4px 16px' }}>
+          <span><strong style={{ color: 'var(--text)' }}>Live Sources:</strong></span>
+          <span>Shield → {shield?.upstream_url || '—'} ({sourceTag(shield?.source_target)})</span>
+          <span>BCC → {bcc?.upstream_url || '—'} ({sourceTag(bcc?.source_target)})</span>
+          <span>Chain → https://sepolia.base.org</span>
+          <span>Cortex → {cortex?.upstream_url || '—'} ({cortex?.state || '—'})</span>
+          <span>Oracle → {oracle?.upstream_url || '—'} ({oracle?.state || '—'})</span>
+        </div>
+      </div>
+
       {/* KPI Strip */}
       <div className="ic-grid-4">
         <KpiCard label="Real Account Agents" value={realAgents.length} sub={`${stats.subjectIds} SubjectId · ${stats.legacyIds} LegacyKeyId`} tone="accent" />
@@ -238,6 +296,37 @@ export default function ProtocolDashboardPage() {
         </section>
       </div>
 
+      {/* Live Rolling Telemetry Sparklines */}
+      <section className="ic-panel">
+        <div className="ic-panel-head">
+          <div>
+            <h3>Live Rolling Telemetry Stream</h3>
+            <p className="ic-tiny ic-muted">Real samples collected every 10s (zero synthetic padding). Window: {telemetryHistory.length}/24 samples.</p>
+          </div>
+          <div className="ic-row">
+            <button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/wallets')}>Wallets &amp; Treasury →</button>
+            <button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/contracts')}>Deployed Contracts →</button>
+          </div>
+        </div>
+        <div className="ic-grid-3" style={{ marginBottom: 0 }}>
+          <LiveSparkline
+            label="Shield Policy Decisions"
+            values={telemetryHistory.map(s => s.decisions)}
+            color="var(--accent)"
+          />
+          <LiveSparkline
+            label="BCC Spool Drops"
+            values={telemetryHistory.map(s => s.bccDropped)}
+            color="var(--warn)"
+          />
+          <LiveSparkline
+            label="Shield Latency (ms)"
+            values={telemetryHistory.map(s => s.shieldLatencyMs)}
+            color="var(--ok)"
+          />
+        </div>
+      </section>
+
       {/* PRIMARY HERO: Above-the-Fold Account Fleet Agent Roster */}
       <section className="ic-panel">
         <div className="ic-panel-head">
@@ -301,7 +390,10 @@ export default function ProtocolDashboardPage() {
         <section className="ic-panel" style={{ marginBottom: 0 }}>
           <div className="ic-panel-head">
             <h3>Base Sepolia v3 Singletons</h3>
-            <Pill tone="muted">deployments.baseSepolia.json</Pill>
+            <div className="ic-row">
+              <Pill tone="muted">{singletonEntries.length} contracts</Pill>
+              <button type="button" className="ic-btn ic-btn-sm" onClick={() => navigate('/contracts')}>Full Viewer →</button>
+            </div>
           </div>
           <div className="ic-table-wrap" style={{ maxHeight: 290, overflowY: 'auto' }}>
             <table className="ic-table">

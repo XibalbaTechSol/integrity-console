@@ -244,6 +244,8 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5189",
         "http://localhost:5193",
         "http://127.0.0.1:5193",
+        "http://localhost:14173",
+        "http://127.0.0.1:14173",
         "https://integrity-console-test.onrender.com",
     ]
 

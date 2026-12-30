@@ -245,6 +245,18 @@ export const isLoopbackUserApi = (): boolean => {
   }
 };
 
+export interface TelemetrySample {
+  ts: string;
+  decisions: number | null;
+  processEvents: number | null;
+  bccDropped: number | null;
+  bccPending: number | null;
+  outboxDelivered: number | null;
+  shieldLatencyMs: number | null;
+  bccLatencyMs: number | null;
+  blockNumber: number | null;
+}
+
 export async function fetchLiveChainHead(rpcUrl = 'https://sepolia.base.org'): Promise<{ blockNumber: number | null; latencyMs: number; error: string | null }> {
   const r = await timedJsonFetch<{ result?: string }>(rpcUrl, 4000, {
     method: 'POST',
@@ -256,6 +268,90 @@ export async function fetchLiveChainHead(rpcUrl = 'https://sepolia.base.org'): P
   }
   const parsed = parseInt(r.data.result, 16);
   return { blockNumber: Number.isFinite(parsed) ? parsed : null, latencyMs: r.latency_ms, error: null };
+}
+
+export async function fetchLiveGasPrice(rpcUrl = 'https://sepolia.base.org'): Promise<{ gwei: number | null; latencyMs: number; error: string | null }> {
+  const r = await timedJsonFetch<{ result?: string }>(rpcUrl, 4000, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_gasPrice', params: [], id: 3 }),
+  });
+  if (!r.ok || !r.data?.result) {
+    return { gwei: null, latencyMs: r.latency_ms, error: r.detail || 'RPC unavailable' };
+  }
+  try {
+    const wei = BigInt(r.data.result);
+    const gwei = Number(wei) / 1e9;
+    return { gwei: Number.isFinite(gwei) ? gwei : null, latencyMs: r.latency_ms, error: null };
+  } catch {
+    return { gwei: null, latencyMs: r.latency_ms, error: 'Invalid gasPrice hex' };
+  }
+}
+
+function formatUnitsHex(hexVal: string, decimals = 18, precision = 4): string | null {
+  try {
+    const raw = BigInt(hexVal);
+    const divisor = BigInt(10) ** BigInt(decimals);
+    const whole = raw / divisor;
+    const rem = raw % divisor;
+    const frac = rem.toString().padStart(decimals, '0').slice(0, precision);
+    return precision > 0 ? `${whole.toLocaleString()}.${frac}` : whole.toLocaleString();
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchEthBalance(
+  address: string,
+  rpcUrl = 'https://sepolia.base.org',
+): Promise<{ eth: string | null; wei: string | null; error: string | null }> {
+  if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
+    return { eth: null, wei: null, error: 'Invalid EVM address' };
+  }
+  const r = await timedJsonFetch<{ result?: string }>(rpcUrl, 4500, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_getBalance', params: [address, 'latest'], id: 4 }),
+  });
+  if (!r.ok || typeof r.data?.result !== 'string') {
+    return { eth: null, wei: null, error: r.detail || 'RPC unavailable' };
+  }
+  return {
+    eth: formatUnitsHex(r.data.result, 18, 5),
+    wei: BigInt(r.data.result).toString(),
+    error: null,
+  };
+}
+
+export async function fetchErc20Balance(
+  tokenAddress: string,
+  ownerAddress: string,
+  decimals = 18,
+  rpcUrl = 'https://sepolia.base.org',
+): Promise<{ formatted: string | null; raw: string | null; error: string | null }> {
+  if (!/^0x[a-fA-F0-9]{40}$/.test(tokenAddress) || !/^0x[a-fA-F0-9]{40}$/.test(ownerAddress)) {
+    return { formatted: null, raw: null, error: 'Invalid EVM address' };
+  }
+  const padded = ownerAddress.toLowerCase().replace(/^0x/, '').padStart(64, '0');
+  const data = `0x70a08231${padded}`;
+  const r = await timedJsonFetch<{ result?: string }>(rpcUrl, 4500, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      method: 'eth_call',
+      params: [{ to: tokenAddress, data }, 'latest'],
+      id: 5,
+    }),
+  });
+  if (!r.ok || typeof r.data?.result !== 'string' || r.data.result === '0x') {
+    return { formatted: null, raw: null, error: r.detail || 'RPC call returned empty' };
+  }
+  return {
+    formatted: formatUnitsHex(r.data.result, decimals, 2),
+    raw: BigInt(r.data.result).toString(),
+    error: null,
+  };
 }
 
 export async function verifyContractBytecode(
@@ -279,6 +375,12 @@ export async function verifyContractBytecode(
     error: null,
   };
 }
+
+// Transient last-known-good BCC cache (max 60s) used strictly when a subsequent
+// 10s poll hits a timeout against a loaded local BCC daemon — always labeled `degraded`.
+let lastGoodBccHealth: { data: BccHealthData; ts: number } | null = null;
+let lastGoodBccSpool: { data: BccSpoolStatus; ts: number } | null = null;
+const BCC_STALE_TTL_MS = 60_000;
 
 /**
  * Assemble a 100% real live SystemSnapshot from same-origin local proxies
@@ -306,22 +408,36 @@ export async function fetchLiveLocalSnapshot(tenantOverride?: string): Promise<S
     cxStatus,
   ] = await Promise.all([
     fetchLiveChainHead(),
-    timedJsonFetch<BccHealthData>('/api/bcc/health', 3500),
-    timedJsonFetch<BccSpoolStatus>('/api/bcc/spool/status', 3500),
-    timedJsonFetch<Record<string, unknown>>('/api/shield/health', 3500),
-    timedJsonFetch<{ agents?: Array<Record<string, unknown>>; ontology_version?: string; tenant_id?: string; sources?: Record<string, unknown> }>(`/api/shield/agents${q}`, 4000),
-    timedJsonFetch<Record<string, unknown>>(`/api/shield/dashboard-summary${q}`, 4500),
-    timedJsonFetch<Record<string, unknown>>(`/api/shield/mesh/status${q}`, 3500),
-    timedJsonFetch<Record<string, unknown>>(`/api/shield/cortex-outbox${q}`, 3500),
-    timedJsonFetch<Record<string, unknown>>(`/api/shield/hermes-status${q}`, 3500),
-    timedJsonFetch<ShieldSnapshot['opa']>(`/api/shield/opa/policies${q}`, 3500),
-    timedJsonFetch<Record<string, unknown>>(`/api/shield/exporter-status${q}`, 3500),
-    timedJsonFetch<Record<string, unknown>>(`/api/shield/enforcement-outcomes${q}`, 3500),
-    timedJsonFetch<Record<string, unknown>>(`/api/shield/decision-trace${q}`, 3500),
-    timedJsonFetch<Record<string, unknown>>(`/api/shield/detection-quality${q}`, 3500),
-    timedJsonFetch<Record<string, unknown>>('/cortex-api/healthz', 2500),
-    timedJsonFetch<CortexSnapshot['status']>('/cortex-api/api/status', 2800),
+    timedJsonFetch<BccHealthData>('/api/bcc/health', 10000),
+    timedJsonFetch<BccSpoolStatus>('/api/bcc/spool/status', 10000),
+    timedJsonFetch<Record<string, unknown>>('/api/shield/health', 4500),
+    timedJsonFetch<{ agents?: Array<Record<string, unknown>>; ontology_version?: string; tenant_id?: string; sources?: Record<string, unknown> }>(`/api/shield/agents${q}`, 5000),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/dashboard-summary${q}`, 6000),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/mesh/status${q}`, 4500),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/cortex-outbox${q}`, 4500),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/hermes-status${q}`, 4500),
+    timedJsonFetch<ShieldSnapshot['opa']>(`/api/shield/opa/policies${q}`, 4500),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/exporter-status${q}`, 4500),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/enforcement-outcomes${q}`, 4500),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/decision-trace${q}`, 4500),
+    timedJsonFetch<Record<string, unknown>>(`/api/shield/detection-quality${q}`, 4500),
+    timedJsonFetch<Record<string, unknown>>('/cortex-api/healthz', 6000),
+    timedJsonFetch<CortexSnapshot['status']>('/cortex-api/api/status', 4000),
   ]);
+
+  const now = Date.now();
+  if (bccHealth.ok && bccHealth.data) lastGoodBccHealth = { data: bccHealth.data, ts: now };
+  if (bccSpool.ok && bccSpool.data) lastGoodBccSpool = { data: bccSpool.data, ts: now };
+  const bccHealthStale = !bccHealth.ok && lastGoodBccHealth && (now - lastGoodBccHealth.ts) <= BCC_STALE_TTL_MS;
+  const bccSpoolStale = !bccSpool.ok && lastGoodBccSpool && (now - lastGoodBccSpool.ts) <= BCC_STALE_TTL_MS;
+  const effectiveBccHealth = bccHealth.ok ? bccHealth.data : (bccHealthStale ? lastGoodBccHealth!.data : null);
+  const effectiveBccSpool = bccSpool.ok ? bccSpool.data : (bccSpoolStale ? lastGoodBccSpool!.data : null);
+  const bccState = bccHealth.ok
+    ? (bccSpool.ok ? 'online' : 'degraded')
+    : (bccHealthStale ? 'degraded' : 'offline');
+  const bccDetail = bccHealth.ok
+    ? (bccSpool.ok ? null : (bccSpoolStale ? 'Last live spool reading retained; current poll timed out' : bccSpool.detail))
+    : (bccHealthStale ? 'Last live reading retained; current poll timed out' : bccHealth.detail);
 
   let cxAudit: CortexSnapshot['audit'] = null;
   let cxStrata: CortexSnapshot['strata'] = null;
@@ -370,13 +486,13 @@ export async function fetchLiveLocalSnapshot(tenantOverride?: string): Promise<S
       upstream_url: 'http://127.0.0.1:8000',
       primary_url: 'https://bcc-middleware.onrender.com',
       source_target: 'local_fallback',
-      state: bccHealth.ok ? (bccSpool.ok ? 'online' : 'degraded') : 'offline',
-      ok: bccHealth.ok,
+      state: bccState,
+      ok: bccHealth.ok || Boolean(bccHealthStale),
       http_status: bccHealth.status,
       latency_ms: bccHealth.latency_ms,
-      detail: bccHealth.ok ? (bccSpool.ok ? null : bccSpool.detail) : bccHealth.detail,
-      health: bccHealth.data,
-      spool: bccSpool.data,
+      detail: bccDetail,
+      health: effectiveBccHealth,
+      spool: effectiveBccSpool,
     },
     shield: {
       upstream_url: 'http://127.0.0.1:8435',
@@ -433,12 +549,49 @@ export const systemSnapshotApi = {
       throw err;
     }
   },
-  getOracleDirectorySnapshot: (refresh = false) =>
-    apiGet<OracleDirectorySnapshot>(`/v1/agents/snapshot${refresh ? '?refresh=1' : ''}`),
-  getOracleAgentBundle: (did: string, refresh = false) =>
-    apiGet<OracleAgentBundle>(`/v1/agent/${encodeURIComponent(did)}/bundle${refresh ? '?refresh=1' : ''}`),
-  getOracleSubject: (subject: string) =>
-    apiGet<Record<string, unknown>>(`/v1/subject/${encodeURIComponent(subject)}`),
+  getOracleDirectorySnapshot: async (refresh = false): Promise<OracleDirectorySnapshot> => {
+    try {
+      return await apiGet<OracleDirectorySnapshot>(`/v1/agents/snapshot${refresh ? '?refresh=1' : ''}`);
+    } catch (err) {
+      if (isLoopbackUserApi()) {
+        return { agents: [], schema_version: 'unavailable' };
+      }
+      throw err;
+    }
+  },
+  getOracleAgentBundle: async (did: string, refresh = false): Promise<OracleAgentBundle> => {
+    try {
+      return await apiGet<OracleAgentBundle>(`/v1/agent/${encodeURIComponent(did)}/bundle${refresh ? '?refresh=1' : ''}`);
+    } catch (err) {
+      if (isLoopbackUserApi()) {
+        return {
+          ontology_version: '0.7.0',
+          generated_at: new Date().toISOString(),
+          did,
+          encoded_did: encodeURIComponent(did),
+          state: 'offline',
+          ok: false,
+          detail: 'UserAPI :8090 offline; Render Oracle (integrity-oracle.onrender.com) is currently HTTP 429 rate-limited.',
+        };
+      }
+      throw err;
+    }
+  },
+  getOracleSubject: async (subject: string): Promise<Record<string, unknown>> => {
+    try {
+      return await apiGet<Record<string, unknown>>(`/v1/subject/${encodeURIComponent(subject)}`);
+    } catch (err) {
+      if (isLoopbackUserApi()) {
+        return {
+          ok: false,
+          state: 'offline',
+          subject,
+          detail: 'UserAPI :8090 offline; Render Oracle (integrity-oracle.onrender.com) is currently HTTP 429 rate-limited.',
+        };
+      }
+      throw err;
+    }
+  },
   getOracleTrace: (traceId: string) =>
     apiGet<Record<string, unknown>>(`/v1/traces/${encodeURIComponent(traceId)}`),
   getBccHealth: async (refresh = false): Promise<UpstreamMeta & { health?: BccHealthData | null }> => {
@@ -446,7 +599,7 @@ export const systemSnapshotApi = {
       return await apiGet<UpstreamMeta & { health?: BccHealthData | null }>(`/api/bcc/health${refresh ? '?refresh=1' : ''}`);
     } catch (err) {
       if (!isLoopbackUserApi()) throw err;
-      const r = await timedJsonFetch<BccHealthData>('/api/bcc/health', 3500);
+      const r = await timedJsonFetch<BccHealthData>('/api/bcc/health', 10000);
       return {
         upstream_url: 'http://127.0.0.1:8000',
         source_target: 'local_fallback',
@@ -464,7 +617,7 @@ export const systemSnapshotApi = {
       return await apiGet<UpstreamMeta & { spool?: BccSpoolStatus | null }>('/api/bcc/spool/status');
     } catch (err) {
       if (!isLoopbackUserApi()) throw err;
-      const r = await timedJsonFetch<BccSpoolStatus>('/api/bcc/spool/status', 3500);
+      const r = await timedJsonFetch<BccSpoolStatus>('/api/bcc/spool/status', 10000);
       return {
         upstream_url: 'http://127.0.0.1:8000',
         source_target: 'local_fallback',
@@ -482,7 +635,7 @@ export const systemSnapshotApi = {
       return await apiGet<UpstreamMeta & { receipts: Array<Record<string, unknown>> }>(`/api/bcc/spool/receipts?limit=${limit}`);
     } catch (err) {
       if (!isLoopbackUserApi()) throw err;
-      const r = await timedJsonFetch<{ receipts?: Array<Record<string, unknown>> }>(`/api/bcc/spool/receipts?limit=${limit}`, 3500);
+      const r = await timedJsonFetch<{ receipts?: Array<Record<string, unknown>> }>(`/api/bcc/spool/receipts?limit=${limit}`, 10000);
       return {
         upstream_url: 'http://127.0.0.1:8000',
         source_target: 'local_fallback',

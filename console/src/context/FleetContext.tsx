@@ -23,6 +23,7 @@ export interface FleetContextValue {
   setSelectedTenant: (tenant: string) => void;
   availableTenants: string[];
   ontologyVersion: string | null;
+  sources: Record<string, unknown> | null;
   loading: boolean;
   /** Honest failure text; a failed projection is never rendered as an empty fleet. */
   error: string | null;
@@ -38,6 +39,7 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
   const [tenantId, setTenantId] = useState<string | null>(null);
   const [selectedTenant, setSelectedTenantState] = useState<string>('');
   const [ontologyVersion, setOntologyVersion] = useState<string | null>(null);
+  const [sources, setSources] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
@@ -51,6 +53,7 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
         setAgents(dedupeFleet(proj.agents));
         setTenantId(proj.tenantId);
         setOntologyVersion(proj.ontologyVersion);
+        setSources(proj.sources || null);
         setError(null);
       })
       .catch(err => {
@@ -58,6 +61,7 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
         setAgents([]);
         setTenantId(null);
         setOntologyVersion(null);
+        setSources(null);
         setError(String(err?.message || err));
       })
       .finally(() => {
@@ -81,10 +85,11 @@ export function FleetProvider({ children }: { children: React.ReactNode }) {
     setSelectedTenant,
     availableTenants: KNOWN_LOCAL_TENANTS,
     ontologyVersion,
+    sources,
     loading,
     error,
     refresh,
-  }), [agents, tenantId, selectedTenant, setSelectedTenant, ontologyVersion, loading, error, refresh]);
+  }), [agents, tenantId, selectedTenant, setSelectedTenant, ontologyVersion, sources, loading, error, refresh]);
 
   return <FleetContext.Provider value={value}>{children}</FleetContext.Provider>;
 }
