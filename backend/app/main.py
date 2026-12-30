@@ -12,8 +12,11 @@ stores only a DID pointer, never a cache of full agent state.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import secrets
+import urllib.parse
+import urllib.request
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -195,6 +198,115 @@ def _auth0_flow_configured(settings: Settings) -> bool:
     return bool(_auth0_verifier(settings).configured and settings.auth0_callback_url)
 
 
+def _auth0_email_verified(claims: dict) -> bool:
+    # Same accepted values _login_from_auth0_claims requires, so the
+    # /userinfo fallback runs exactly when the ID token alone would fail.
+    return claims.get("email_verified") in (True, "true", "True", 1)
+
+
+def _auth0_userinfo_claims(settings: Settings, access_token: str) -> dict:
+    """GET /userinfo with a bearer token; {} on any failure (never raises).
+
+    Some providers' ID tokens omit (or falsify) ``email_verified`` even when
+    the Auth0 user record is verified; /userinfo is authoritative for the
+    email claims. Callers merge only email/email_verified from the result,
+    so a failed lookup preserves the strict ID-token-only behaviour.
+    """
+    token = (access_token or "").strip()
+    domain = (
+        (settings.auth0_domain or "")
+        .strip()
+        .removeprefix("https://")
+        .removeprefix("http://")
+        .rstrip("/")
+    )
+    if not token or not domain:
+        return {}
+    req = urllib.request.Request(
+        f"https://{domain}/userinfo",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read(65536).decode("utf-8"))
+    except Exception:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _merge_auth0_userinfo_claims(claims: dict, userinfo: dict) -> dict:
+    if not userinfo:
+        return claims
+    merged = dict(claims)
+    for key in ("email", "email_verified"):
+        if key in userinfo:
+            merged[key] = userinfo[key]
+    return merged
+
+
+def _auth0_exchange_code_claims(
+    settings: Settings,
+    verifier: Auth0Verifier,
+    *,
+    code: str,
+    redirect_uri: str,
+    code_verifier: str,
+    expected_nonce: str = "",
+) -> dict:
+    """Exchange an authorization code and return verified ID-token claims.
+
+    Mirrors ``xibalba_auth0.Auth0Verifier.exchange_code`` exactly (same token
+    POST, same AUTH0_CLIENT_SECRET handling), but retains the access token:
+    ``exchange_code`` discards it, and it is the only credential /userinfo
+    accepts. When the ID token has no accepted ``email_verified``, the
+    access token is exchanged at /userinfo and its email/email_verified
+    (authoritative) win over the ID token's.
+    """
+    if not verifier.configured:
+        raise Auth0Error("Auth0 is not configured")
+    data: dict[str, str] = {
+        "grant_type": "authorization_code",
+        "client_id": verifier.client_id,
+        "code": code,
+        "redirect_uri": redirect_uri,
+        "code_verifier": code_verifier,
+    }
+    client_secret = os.environ.get("AUTH0_CLIENT_SECRET", "").strip()
+    if client_secret:
+        data["client_secret"] = client_secret
+    req = urllib.request.Request(
+        f"https://{verifier.domain}/oauth/token",
+        data=urllib.parse.urlencode(data).encode("utf-8"),
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read(65536).decode("utf-8"))
+    except Exception as exc:
+        raise Auth0Error(f"Auth0 code exchange failed: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise Auth0Error("Auth0 code exchange returned no id_token")
+    id_token = str(payload.get("id_token") or "")
+    if not id_token:
+        raise Auth0Error("Auth0 code exchange returned no id_token")
+    claims = verifier.verify_token(id_token, expected_nonce=expected_nonce)
+    if not _auth0_email_verified(claims):
+        access_token = str(payload.get("access_token") or "")
+        if access_token:
+            claims = _merge_auth0_userinfo_claims(
+                claims, _auth0_userinfo_claims(settings, access_token)
+            )
+    return claims
+
+
 def _validated_console_redirect(
     redirect_to: str | None, settings: Settings
 ) -> str:
@@ -359,9 +471,14 @@ async def auth0_callback(
         response.headers.append("Set-Cookie", clear_flow)
         return response
     try:
+        # Not verifier.exchange_code: it discards the access token, which
+        # is needed for the /userinfo fallback when the ID token omits
+        # email_verified (see _auth0_exchange_code_claims).
         claims = await asyncio.to_thread(
-            verifier.exchange_code,
-            code,
+            _auth0_exchange_code_claims,
+            settings,
+            verifier,
+            code=code,
             redirect_uri=settings.auth0_callback_url,
             code_verifier=str(flow.get("code_verifier") or ""),
             expected_nonce=str(flow.get("nonce") or ""),
@@ -416,6 +533,15 @@ async def auth0_session(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)
         ) from exc
+    if not _auth0_email_verified(claims):
+        # The presented token may be an access token (or an ID token that
+        # omits email_verified); /userinfo is authoritative. If it is an
+        # ID token the lookup fails, the helper returns {}, and the strict
+        # verified-email requirement below is preserved unchanged.
+        userinfo = await asyncio.to_thread(
+            _auth0_userinfo_claims, settings, presented
+        )
+        claims = _merge_auth0_userinfo_claims(claims, userinfo)
     user_id = await _login_from_auth0_claims(pool, claims)
     token = create_access_token(user_id=user_id, settings=settings)
     response.headers.append(
