@@ -51,7 +51,7 @@ the containerized local stack). Backend tests need the compose Postgres on
 Quick Start and Testing sections for the full local setup.
 
 Validate against the deployed console first for live-behavior changes
-(`https://integrity-console-test.onrender.com`); localhost is for undeployed
+(`https://integrity-console-test-d8q0.onrender.com`); localhost is for undeployed
 local changes — say which target you used in the PR.
 
 ## Documentation

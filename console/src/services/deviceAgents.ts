@@ -210,7 +210,7 @@ export async function runProtocolDoctor(): Promise<ProtocolDoctorCheck[]> {
   // cannot use; probe the public Renderer Oracle directly. (The former GCP
   // Cloud Run host is dead — billing disabled on that project.)
   const t0 = performance.now();
-  const oracleBase = 'https://integrity-oracle.onrender.com';
+  const oracleBase = 'https://integrity-oracle-7klo.onrender.com';
   try {
     const res = await fetch(`${oracleBase}/v1/agents`, { method: 'GET' });
     const lat = Math.round(performance.now() - t0);
@@ -239,7 +239,7 @@ export async function runProtocolDoctor(): Promise<ProtocolDoctorCheck[]> {
 
   // 2. BCC Middleware
   const t1 = performance.now();
-  const bccBase = 'https://bcc-middleware.onrender.com';
+  const bccBase = 'https://bcc-middleware-nb45.onrender.com';
   try {
     const res = await fetch(`${bccBase}/health`, { method: 'GET' });
     const lat = Math.round(performance.now() - t1);

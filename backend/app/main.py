@@ -199,7 +199,7 @@ def _validated_console_redirect(
 ) -> str:
     """Post-login landing must be on a credentialed-CORS console origin
     (same open-redirect guard as the Supabase authorize route)."""
-    target = redirect_to or "https://integrity-console-test.onrender.com/auth"
+    target = redirect_to or "https://integrity-console-test-d8q0.onrender.com/auth"
     parts = urlsplit(target)
     origin = f"{parts.scheme}://{parts.netloc}"
     if origin not in settings.cors_origins or parts.username:
