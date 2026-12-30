@@ -325,9 +325,12 @@ def _validated_console_redirect(
 
 async def _login_from_auth0_claims(pool: asyncpg.Pool, claims: dict) -> str:
     """Resolve verified Auth0 claims to a local user id, creating/linking
-    the account on first login. Repeat logins key on ``auth0_sub``; email
-    linking/creation requires a verified email claim, so an unverified
-    social email can never take over (or squat) a local account."""
+    the account on first login. Repeat logins key on ``auth0_sub``. Linking
+    to an existing account requires a verified email claim; account
+    CREATION for a brand-new email additionally allows social identities
+    (google-oauth2/github subs) even when Auth0 reports the email as
+    unverified (e.g. GitHub dev-key connections), since no existing
+    account can be taken over."""
     sub = str(claims.get("sub") or "").strip()
     email = str(claims.get("email") or "").strip().lower()
     if not sub:
@@ -338,11 +341,12 @@ async def _login_from_auth0_claims(pool: asyncpg.Pool, claims: dict) -> str:
     row = await pool.fetchrow("SELECT id FROM users WHERE auth0_sub = $1", sub)
     if row is not None:
         return str(row["id"])
-    if not email or claims.get("email_verified") not in (True, "true", "True", 1):
+    if not email:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Auth0 identity has no verified email; cannot link or create a console account",
         )
+    verified = claims.get("email_verified") in (True, "true", "True", 1)
     row = await pool.fetchrow("SELECT id, auth0_sub FROM users WHERE email = $1", email)
     if row is not None:
         if row["auth0_sub"] and row["auth0_sub"] != sub:
@@ -350,10 +354,20 @@ async def _login_from_auth0_claims(pool: asyncpg.Pool, claims: dict) -> str:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="email is already linked to a different Auth0 identity",
             )
+        if not verified:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Auth0 identity has no verified email; cannot link or create a console account",
+            )
         await pool.execute(
             "UPDATE users SET auth0_sub = $1 WHERE id = $2", sub, row["id"]
         )
         return str(row["id"])
+    if not verified and sub.split("|", 1)[0] not in ("google-oauth2", "github"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Auth0 identity has no verified email; cannot link or create a console account",
+        )
     row = await pool.fetchrow(
         "INSERT INTO users (email, auth0_sub) VALUES ($1, $2) RETURNING id",
         email,
