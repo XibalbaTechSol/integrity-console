@@ -390,6 +390,9 @@ async def test_session_links_existing_email_and_rejects_unverified(
 ) -> None:
     email = "link-auth0@example.com"
     await db_pool.execute("INSERT INTO users (email) VALUES ($1)", email)
+    await db_pool.execute(
+        "INSERT INTO users (email) VALUES ($1)", "victim@example.com"
+    )
 
     claims_by_token = {
         "good-token": {
@@ -400,6 +403,16 @@ async def test_session_links_existing_email_and_rejects_unverified(
         "unverified-token": {
             "sub": "github|9999",
             "email": "victim@example.com",
+            "email_verified": False,
+        },
+        "unverified-new-token": {
+            "sub": "github|7777",
+            "email": "new-social@example.com",
+            "email_verified": False,
+        },
+        "unverified-db-token": {
+            "sub": "auth0|8888",
+            "email": "db-new@example.com",
             "email_verified": False,
         },
     }
@@ -425,6 +438,17 @@ async def test_session_links_existing_email_and_rejects_unverified(
 
     resp = await client.post(
         "/auth/auth0/session", json={"id_token": "unverified-token"}
+    )
+    assert resp.status_code == 401
+    # Social identity with a brand-new email may CREATE an account even when
+    # unverified (no existing account with that email to take over)...
+    resp = await client.post(
+        "/auth/auth0/session", json={"id_token": "unverified-new-token"}
+    )
+    assert resp.status_code == 200
+    # ...but a non-social (database) unverified identity still cannot.
+    resp = await client.post(
+        "/auth/auth0/session", json={"id_token": "unverified-db-token"}
     )
     assert resp.status_code == 401
     resp = await client.post("/auth/auth0/session", json={"id_token": "bad"})
