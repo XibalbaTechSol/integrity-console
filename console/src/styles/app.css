@@ -214,13 +214,151 @@ code, pre, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums;
 .ic-section-title { margin: 4px 0 0; font-size: clamp(20px, 2.5vw, 25px); font-weight: 650; letter-spacing: -0.015em; }
 .ic-landing-foot { border-top: 1px solid var(--border); background: var(--bg-raise); }
 
+.ic-hero-editorial {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 0 8px;
+}
+.ic-hero-center { text-align: center; margin-left: auto; margin-right: auto; }
+.ic-formula-box {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+}
+.ic-icon-box {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-inset);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.ic-gap-details {
+  margin-top: auto;
+  border: 1px solid var(--warn-border);
+  background: var(--warn-dim);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  font-size: 11.5px;
+}
+.ic-gap-details summary { cursor: pointer; color: #fde68a; font-weight: 600; }
+.ic-agent0-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(280px, 0.85fr);
+  gap: 20px;
+  align-items: center;
+  margin-bottom: 0;
+}
+.ic-passport-json { max-height: none; color: var(--text); font-size: 12px; line-height: 1.55; }
+.ic-check-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  line-height: 1.55;
+}
+.ic-check-list li { display: flex; align-items: flex-start; gap: 8px; }
+.ic-check-list li svg { color: var(--ok); flex: none; margin-top: 3px; }
+.ic-check-list strong { color: var(--text); }
+.ic-axis-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--border-strong);
+  overflow-wrap: normal;
+}
+.ic-axis-row strong {
+  flex: none;
+  white-space: nowrap;
+}
+.ic-axis-row span {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.ic-never-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--text);
+}
+.ic-never-list li { display: flex; align-items: center; gap: 8px; }
+.ic-never-list li svg { color: var(--err); flex: none; }
+.ic-conformance-row {
+  display: grid;
+  grid-template-columns: minmax(150px, auto) 1fr;
+  gap: 12px;
+  align-items: baseline;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--border-strong);
+}
+.ic-surface-card { text-decoration: none; color: var(--text); }
+.ic-surface-card:hover { border-color: var(--accent); text-decoration: none; }
+.ic-contact-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.15fr);
+  gap: 20px;
+  align-items: start;
+}
+.ic-channel-link { text-decoration: none; color: var(--text); gap: 12px; }
+.ic-channel-link:hover { border-color: var(--accent); text-decoration: none; }
+.ic-footer-grid {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 32px 24px 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+.ic-footer-bottom {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 14px 24px 22px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+@media (max-width: 1020px) {
+  .ic-agent0-split,
+  .ic-contact-grid { grid-template-columns: 1fr; }
+  .ic-footer-grid { grid-template-columns: 1fr 1fr; }
+}
 @media (max-width: 920px) {
   .ic-hero-grid { grid-template-columns: 1fr; }
   .ic-landing-links { display: none; }
 }
-@media (max-width: 520px) {
+@media (max-width: 560px) {
   .ic-landing-nav-inner { padding: 10px 14px; }
   .ic-landing-main { padding: 28px 14px 44px; gap: 34px; }
+  .ic-formula-box { padding: 10px 8px; }
+  .ic-formula-box .katex { font-size: 0.74em; }
+  .ic-axis-row { flex-direction: column; gap: 2px; }
+  .ic-axis-row span { text-align: left !important; }
+  .ic-conformance-row { grid-template-columns: 1fr; gap: 4px; }
+  .ic-footer-grid { grid-template-columns: 1fr; padding: 24px 14px 16px; }
+  .ic-footer-bottom { padding: 12px 14px 18px; }
 }
 
 @media (max-width: 920px) {
